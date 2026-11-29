@@ -1,9 +1,11 @@
-import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Heart, Check, ChevronLeft } from 'lucide-react-native';
 
 export default function PricingScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isMobile = width < 768;
 
   const plans = [
     {
@@ -69,7 +71,7 @@ export default function PricingScreen() {
           backgroundColor: '#ffffff',
           borderBottomWidth: 1,
           borderBottomColor: '#f1f5f9',
-          paddingHorizontal: 24,
+          paddingHorizontal: isMobile ? 16 : 24,
           paddingVertical: 16,
           flexDirection: 'row',
           alignItems: 'center',
@@ -96,30 +98,32 @@ export default function PricingScreen() {
           <Text style={{ fontSize: 18, fontWeight: '900', color: '#0f172a' }}>KinGuardian</Text>
         </TouchableOpacity>
 
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <TouchableOpacity
-            onPress={() => router.push('/(auth)/sign-in')}
-            style={{
-              paddingHorizontal: 16,
-              paddingVertical: 8,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: '#e2e8f0'
-            }}
-          >
-            <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e293b' }}>Sign In</Text>
-          </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: isMobile ? 8 : 12 }}>
+          {!isMobile && (
+            <TouchableOpacity
+              onPress={() => router.push('/(auth)/sign-in')}
+              style={{
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: '#e2e8f0'
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e293b' }}>Sign In</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             onPress={() => router.push('/(auth)/sign-up')}
             style={{
-              paddingHorizontal: 18,
+              paddingHorizontal: isMobile ? 14 : 18,
               paddingVertical: 8,
               borderRadius: 10,
               backgroundColor: '#007aff'
             }}
           >
             <Text style={{ fontSize: 13, fontWeight: '700', color: '#ffffff' }}>
-              Start Free Trial
+              {isMobile ? 'Sign Up' : 'Start Free Trial'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -130,8 +134,8 @@ export default function PricingScreen() {
         <View
           style={{
             width: '100%',
-            paddingVertical: 56,
-            paddingHorizontal: 24,
+            paddingVertical: isMobile ? 36 : 56,
+            paddingHorizontal: isMobile ? 20 : 24,
             backgroundColor: '#f8fafc',
             alignItems: 'center'
           }}
@@ -150,7 +154,7 @@ export default function PricingScreen() {
           </Text>
           <Text
             style={{
-              fontSize: 36,
+              fontSize: isMobile ? 26 : 36,
               fontWeight: '900',
               color: '#0f172a',
               textAlign: 'center',
@@ -162,7 +166,7 @@ export default function PricingScreen() {
           </Text>
           <Text
             style={{
-              fontSize: 15,
+              fontSize: isMobile ? 14 : 15,
               color: '#475569',
               textAlign: 'center',
               maxWidth: 540,
@@ -180,26 +184,26 @@ export default function PricingScreen() {
             width: '100%',
             maxWidth: 1280,
             alignSelf: 'center',
-            paddingHorizontal: 24,
-            paddingVertical: 64
+            paddingHorizontal: isMobile ? 16 : 24,
+            paddingVertical: isMobile ? 32 : 64
           }}
         >
           <View
             style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
+              flexDirection: isMobile ? 'column' : 'row',
+              flexWrap: isMobile ? undefined : 'wrap',
               gap: 24,
-              justifyContent: 'space-between'
+              justifyContent: isMobile ? undefined : 'space-between'
             }}
           >
             {plans.map((plan, idx) => (
               <View
                 key={idx}
                 style={{
-                  width: '31%',
-                  minWidth: 320,
+                  width: isMobile ? '100%' : '31%',
+                  minWidth: isMobile ? undefined : 280,
                   borderRadius: 28,
-                  padding: 32,
+                  padding: isMobile ? 24 : 32,
                   backgroundColor: plan.popular ? '#ffffff' : '#f8fafc',
                   borderWidth: plan.popular ? 2 : 1,
                   borderColor: plan.popular ? '#007aff' : '#e2e8f0',

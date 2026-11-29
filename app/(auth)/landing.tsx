@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Image, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import Svg, { Path, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import {
@@ -19,9 +19,14 @@ import {
   Activity,
   CheckCircle2,
   FileText,
-  Check
+  Check,
+  Stethoscope
 } from 'lucide-react-native';
 import { useTheme } from '../../src/hooks/useTheme';
+import { WearableStoreSection } from '../../src/components/WearableStoreSection';
+
+const founderImage = require('../../assets/founder-kalyan.jpg');
+const teamPranjalImage = require('../../assets/team-pranjal.jpg');
 
 export default function LandingScreen() {
   const router = useRouter();
@@ -310,10 +315,15 @@ export default function LandingScreen() {
 
           {/* Navigation Links (Desktop/Tablet Only) */}
           {!isMobile && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 28 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 24 }}>
               <TouchableOpacity onPress={() => router.push('/(auth)/features')}>
                 <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textSecondary }}>
                   Capabilities
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => router.push('/(auth)/devices')}>
+                <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textSecondary }}>
+                  Wearables
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={() => router.push('/(auth)/pricing')}>
@@ -328,7 +338,7 @@ export default function LandingScreen() {
               </TouchableOpacity>
               <TouchableOpacity onPress={() => router.push('/(auth)/about')}>
                 <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textSecondary }}>
-                  How It Works
+                  About Us
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1875,6 +1885,210 @@ export default function LandingScreen() {
           </View>
         </View>
 
+        {/* 10A. Wearable Devices Hardware Store */}
+        <WearableStoreSection onViewAllPress={() => router.push('/(auth)/devices')} />
+
+        {/* 10B. About Us & Meet the Founder */}
+        <View
+          style={{
+            width: '100%',
+            paddingVertical: isMobile ? 48 : 72,
+            paddingHorizontal: isMobile ? 16 : 36,
+            backgroundColor: colors.background
+          }}
+        >
+          <View style={{ width: '100%', maxWidth: 1200, alignSelf: 'center', gap: 28 }}>
+            <View style={{ alignItems: 'center' }}>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '800',
+                  color: '#007aff',
+                  textTransform: 'uppercase',
+                  letterSpacing: 1.4,
+                  marginBottom: 8
+                }}
+              >
+                About Us • Our Story
+              </Text>
+              <Text
+                style={{
+                  fontSize: isMobile ? 26 : 36,
+                  fontWeight: '900',
+                  color: colors.text,
+                  textAlign: 'center',
+                  letterSpacing: -0.6,
+                  maxWidth: 820
+                }}
+              >
+                Built by a Doctor, Pharmacist, and AI Engineer Who Lived the Distance
+              </Text>
+            </View>
+
+            {/* Founder Card + Story */}
+            <View
+              style={{
+                backgroundColor: colors.card,
+                borderRadius: 24,
+                padding: isMobile ? 20 : 34,
+                borderWidth: 1,
+                borderColor: colors.border,
+                flexDirection: isMobile ? 'column' : 'row',
+                alignItems: isMobile ? 'center' : 'flex-start',
+                gap: 28
+              }}
+            >
+              <View style={{ alignItems: 'center', gap: 10 }}>
+                <Image
+                  source={founderImage}
+                  style={{
+                    width: isMobile ? 150 : 190,
+                    height: isMobile ? 150 : 190,
+                    borderRadius: 24,
+                    backgroundColor: '#e2e8f0'
+                  }}
+                  resizeMode="cover"
+                />
+                <View style={{ alignItems: 'center' }}>
+                  <Text style={{ fontSize: 18, fontWeight: '900', color: colors.text }}>
+                    Dr. Kalyan Kalwa
+                  </Text>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#007aff', textAlign: 'center' }}>
+                    Founder • Physician & Pharmacist
+                  </Text>
+                </View>
+              </View>
+
+              <View style={{ flex: 1, gap: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Stethoscope size={16} color="#007aff" />
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#007aff', textTransform: 'uppercase' }}>
+                    The Phone Call Every Child Living Abroad Knows
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 14.5, color: colors.textSecondary, lineHeight: 23 }}>
+                  For many years in Boston, Dr. Kalyan Kalwa knew the quiet anxiety every child
+                  living abroad carries: weekend calls home to India filled with warm small talk,
+                  and sudden weekday calls that instantly triggered panic. Like most parents, they
+                  rarely shared the full picture of their health, leaving him wishing for better
+                  visibility from thousands of miles away.
+                </Text>
+                <Text style={{ fontSize: 14.5, color: colors.textSecondary, lineHeight: 23 }}>
+                  Drawing on his background as a licensed physician, pharmacist, and AI programmer,
+                  Dr. Kalwa created KinGuardian so Non-Resident Indians (NRIs) don't have to rely on
+                  guesswork. By combining daily mood and wellness check-ins, medication tracking,
+                  wearable health data, and AI-powered analysis, KinGuardian helps you "be there for
+                  your parents, even when you're far away."
+                </Text>
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 }}>
+                  <TouchableOpacity
+                    onPress={() => router.push('/(auth)/about')}
+                    style={{
+                      backgroundColor: isDark ? 'rgba(0,122,255,0.16)' : '#eff6ff',
+                      paddingHorizontal: 18,
+                      paddingVertical: 11,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: isDark ? 'rgba(0,122,255,0.35)' : '#bfdbfe',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6
+                    }}
+                  >
+                    <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#007aff' }}>
+                      Read Full Founder Story & Mission
+                    </Text>
+                    <ArrowRight size={15} color="#007aff" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+
+            {/* Our Story + Engineering Leadership */}
+            <View
+              style={{
+                backgroundColor: colors.card,
+                borderRadius: 24,
+                padding: isMobile ? 20 : 34,
+                borderWidth: 1,
+                borderColor: colors.border,
+                flexDirection: isMobile ? 'column' : 'row',
+                alignItems: isMobile ? 'center' : 'flex-start',
+                gap: 28
+              }}
+            >
+              {/* Photo + name block (matches Dr. Kalyan layout) */}
+              <View style={{ alignItems: 'center', gap: 10 }}>
+                <Image
+                  source={teamPranjalImage}
+                  style={{
+                    width: isMobile ? 150 : 190,
+                    height: isMobile ? 150 : 190,
+                    borderRadius: 24,
+                    backgroundColor: '#e2e8f0'
+                  }}
+                  resizeMode="cover"
+                />
+                <View style={{ alignItems: 'center' }}>
+                  <Text style={{ fontSize: 18, fontWeight: '900', color: colors.text }}>
+                    Pranjal Chirmade
+                  </Text>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#007aff', textAlign: 'center' }}>
+                    AI Software Engineer
+                  </Text>
+                  <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#16a34a', textAlign: 'center' }}>
+                    Full-Stack Developer
+                  </Text>
+                </View>
+              </View>
+
+              {/* Story + CTA */}
+              <View style={{ flex: 1, gap: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Sparkles size={16} color="#007aff" />
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#007aff', textTransform: 'uppercase' }}>
+                    Engineering KinGuardian From the Ground Up
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 14.5, color: colors.textSecondary, lineHeight: 23 }}>
+                  Pranjal Chirmade architected KinGuardian's entire cross-border mobile and web
+                  platform — from real-time Google Health Connect wearable telemetry sync and
+                  automated WhatsApp family care loops to the Gemini AI clinical assistant that
+                  answers complex health questions in plain English, any time of day.
+                </Text>
+                <Text style={{ fontSize: 14.5, color: colors.textSecondary, lineHeight: 23 }}>
+                  Building on a passion for AI and human-centered design, Pranjal ensures that
+                  every NRI family gets a calm, reliable window into their parents' daily
+                  well-being — so conversations go back to being about connection, not worry.
+                </Text>
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 }}>
+                  <TouchableOpacity
+                    onPress={() => router.push('/(auth)/about')}
+                    style={{
+                      backgroundColor: isDark ? 'rgba(0,122,255,0.16)' : '#eff6ff',
+                      paddingHorizontal: 18,
+                      paddingVertical: 11,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: isDark ? 'rgba(0,122,255,0.35)' : '#bfdbfe',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6
+                    }}
+                  >
+                    <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#007aff' }}>
+                      Read Our Full Story
+                    </Text>
+                    <ArrowRight size={15} color="#007aff" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </View>
+        </View>
+
         {/* 11. Final High-Conversion Banner */}
         <View
           style={{
@@ -2034,6 +2248,9 @@ export default function LandingScreen() {
                 </Text>
                 <TouchableOpacity onPress={() => router.push('/(auth)/features')}>
                   <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Telemetry Features</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => router.push('/(auth)/devices')}>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Wearable Devices Store</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => router.push('/(auth)/pricing')}>
                   <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Subscription Plans</Text>

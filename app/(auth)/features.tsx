@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Heart,
@@ -14,6 +14,8 @@ import {
 
 export default function FeaturesScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isMobile = width < 768;
 
   const featuresList = [
     {
@@ -75,7 +77,7 @@ export default function FeaturesScreen() {
           backgroundColor: '#ffffff',
           borderBottomWidth: 1,
           borderBottomColor: '#f1f5f9',
-          paddingHorizontal: 24,
+          paddingHorizontal: isMobile ? 16 : 24,
           paddingVertical: 16,
           flexDirection: 'row',
           alignItems: 'center',
@@ -102,30 +104,32 @@ export default function FeaturesScreen() {
           <Text style={{ fontSize: 18, fontWeight: '900', color: '#0f172a' }}>KinGuardian</Text>
         </TouchableOpacity>
 
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <TouchableOpacity
-            onPress={() => router.push('/(auth)/sign-in')}
-            style={{
-              paddingHorizontal: 16,
-              paddingVertical: 8,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: '#e2e8f0'
-            }}
-          >
-            <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e293b' }}>Sign In</Text>
-          </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: isMobile ? 8 : 12 }}>
+          {!isMobile && (
+            <TouchableOpacity
+              onPress={() => router.push('/(auth)/sign-in')}
+              style={{
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: '#e2e8f0'
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e293b' }}>Sign In</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             onPress={() => router.push('/(auth)/sign-up')}
             style={{
-              paddingHorizontal: 18,
+              paddingHorizontal: isMobile ? 14 : 18,
               paddingVertical: 8,
               borderRadius: 10,
               backgroundColor: '#007aff'
             }}
           >
             <Text style={{ fontSize: 13, fontWeight: '700', color: '#ffffff' }}>
-              Start Free Trial
+              {isMobile ? 'Sign Up' : 'Start Free Trial'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -136,8 +140,8 @@ export default function FeaturesScreen() {
         <View
           style={{
             width: '100%',
-            paddingVertical: 64,
-            paddingHorizontal: 24,
+            paddingVertical: isMobile ? 36 : 64,
+            paddingHorizontal: isMobile ? 20 : 24,
             backgroundColor: '#f8fafc',
             alignItems: 'center'
           }}
@@ -156,7 +160,7 @@ export default function FeaturesScreen() {
           </Text>
           <Text
             style={{
-              fontSize: 38,
+              fontSize: isMobile ? 26 : 38,
               fontWeight: '900',
               color: '#0f172a',
               textAlign: 'center',
@@ -168,7 +172,7 @@ export default function FeaturesScreen() {
           </Text>
           <Text
             style={{
-              fontSize: 16,
+              fontSize: isMobile ? 14 : 16,
               color: '#475569',
               textAlign: 'center',
               maxWidth: 640,
@@ -187,16 +191,16 @@ export default function FeaturesScreen() {
             width: '100%',
             maxWidth: 1280,
             alignSelf: 'center',
-            paddingHorizontal: 24,
-            paddingVertical: 64
+            paddingHorizontal: isMobile ? 16 : 24,
+            paddingVertical: isMobile ? 32 : 64
           }}
         >
           <View
             style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 24,
-              justifyContent: 'space-between'
+              flexDirection: isMobile ? 'column' : 'row',
+              flexWrap: isMobile ? undefined : 'wrap',
+              gap: 20,
+              justifyContent: isMobile ? undefined : 'space-between'
             }}
           >
             {featuresList.map((item, idx) => {
@@ -205,9 +209,9 @@ export default function FeaturesScreen() {
                 <View
                   key={idx}
                   style={{
-                    width: '48%',
-                    minWidth: 320,
-                    padding: 32,
+                    width: isMobile ? '100%' : '48%',
+                    minWidth: isMobile ? undefined : 280,
+                    padding: isMobile ? 20 : 32,
                     borderRadius: 24,
                     backgroundColor: '#ffffff',
                     borderWidth: 1,
@@ -230,12 +234,10 @@ export default function FeaturesScreen() {
                   >
                     <Icon size={26} color={item.color} />
                   </View>
-                  <Text style={{ fontSize: 20, fontWeight: '800', color: '#0f172a' }}>
+                  <Text style={{ fontSize: isMobile ? 17 : 20, fontWeight: '800', color: '#0f172a' }}>
                     {item.title}
                   </Text>
-                  <Text
-                    style={{ fontSize: 12, fontWeight: '700', color: item.color, marginTop: 4 }}
-                  >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: item.color, marginTop: 4 }}>
                     {item.subtitle}
                   </Text>
                   <Text style={{ fontSize: 14, color: '#475569', marginTop: 12, lineHeight: 24 }}>
@@ -248,23 +250,36 @@ export default function FeaturesScreen() {
         </View>
 
         {/* CTA Bar */}
-        <View style={{ width: '100%', maxWidth: 1280, alignSelf: 'center', paddingHorizontal: 24 }}>
+        <View
+          style={{
+            width: '100%',
+            maxWidth: 1280,
+            alignSelf: 'center',
+            paddingHorizontal: isMobile ? 16 : 24,
+            paddingBottom: isMobile ? 32 : 56
+          }}
+        >
           <View
             style={{
               backgroundColor: '#007aff',
               borderRadius: 28,
-              padding: 48,
+              padding: isMobile ? 28 : 48,
               alignItems: 'center'
             }}
           >
             <Text
-              style={{ fontSize: 32, fontWeight: '900', color: '#ffffff', textAlign: 'center' }}
+              style={{
+                fontSize: isMobile ? 22 : 32,
+                fontWeight: '900',
+                color: '#ffffff',
+                textAlign: 'center'
+              }}
             >
-              Ready to protect your parents’ health today?
+              Ready to protect your parents' health today?
             </Text>
             <Text
               style={{
-                fontSize: 15,
+                fontSize: isMobile ? 13.5 : 15,
                 color: '#dbeafe',
                 marginTop: 12,
                 textAlign: 'center',
@@ -279,7 +294,7 @@ export default function FeaturesScreen() {
               style={{
                 marginTop: 28,
                 backgroundColor: '#ffffff',
-                paddingHorizontal: 32,
+                paddingHorizontal: isMobile ? 24 : 32,
                 paddingVertical: 15,
                 borderRadius: 14,
                 flexDirection: 'row',

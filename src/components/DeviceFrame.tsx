@@ -9,7 +9,8 @@ import {
   Text,
   Modal,
   Image,
-  ScrollView
+  ScrollView,
+  useWindowDimensions
 } from 'react-native';
 import { AppContext } from '../store/AppContext';
 import { Wrench, X, MapPin } from 'lucide-react-native';
@@ -22,6 +23,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
   const context = useContext(AppContext);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [simControlsExpanded, setSimControlsExpanded] = useState(false);
+  const { width: screenWidth } = useWindowDimensions();
 
   if (!context) return <View className="flex-1 bg-white">{children}</View>;
 
@@ -38,19 +40,52 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
   const isWeb = Platform.OS === 'web';
 
   if (isWeb) {
+    // On very small screens (actual mobile browser), fill full screen instead of showing device frame
+    const isSmallScreen = screenWidth < 480;
+    // For the sim panel, only show if there's enough room
+    const showSimPanel = !isSmallScreen && screenWidth >= 900;
+
     return (
-      <View className="flex-1 flex-row bg-slate-950 p-6 justify-center items-center gap-8 min-h-screen w-full">
+      <View
+        style={{
+          flex: 1,
+          flexDirection: isSmallScreen ? 'column' : 'row',
+          backgroundColor: isSmallScreen ? '#000000' : '#020617',
+          padding: isSmallScreen ? 0 : 24,
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 32,
+          minHeight: '100%' as any,
+          width: '100%'
+        }}
+      >
         {/* Mock Mobile Device Frame */}
-        <View className="w-[393px] h-[852px] rounded-[48px] border-[12px] border-slate-800 bg-black shadow-2xl overflow-hidden relative shrink-0">
-          <SafeAreaView className={`w-full h-full ${bgStyle}`}>
+        <View
+          style={{
+            width: isSmallScreen ? '100%' : 393,
+            height: isSmallScreen ? '100%' as any : 852,
+            borderRadius: isSmallScreen ? 0 : 48,
+            borderWidth: isSmallScreen ? 0 : 12,
+            borderColor: '#1e293b',
+            backgroundColor: '#000000',
+            shadowColor: '#000',
+            shadowOpacity: 0.5,
+            shadowRadius: 40,
+            overflow: 'hidden',
+            flexShrink: 0,
+            alignSelf: isSmallScreen ? 'stretch' : undefined,
+            flex: isSmallScreen ? 1 : undefined
+          }}
+        >
+          <SafeAreaView style={{ flex: 1 }} className={bgStyle}>
             <StatusBar
               barStyle="dark-content"
               backgroundColor={appMode === 'parent' ? '#fffbeb' : '#fdfbf7'}
             />
-            <KeyboardAvoidingView behavior="padding" className="flex-1 relative">
-              <View className={`flex-1 ${bgStyle}`}>{mainApp}</View>
+            <KeyboardAvoidingView behavior="padding" style={{ flex: 1, position: 'relative' }}>
+              <View style={{ flex: 1 }} className={bgStyle}>{mainApp}</View>
 
-              {/* Developer Switcher Trigger - Absolute positioned bottom right floating FAB */}
+              {/* Developer Switcher Trigger */}
               <TouchableOpacity
                 onPress={() => setSwitcherOpen(true)}
                 activeOpacity={0.7}
@@ -62,8 +97,8 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
           </SafeAreaView>
         </View>
 
-        {/* Desktop Simulator Controls Side Panel */}
-        {simControls && (
+        {/* Desktop Simulator Controls Side Panel — only on large screens */}
+        {simControls && showSimPanel && (
           <View className="w-[450px] h-[852px] bg-slate-900 rounded-[32px] border border-slate-800 overflow-hidden shadow-xl shrink-0">
             <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 24 }}>
               {simControls}
