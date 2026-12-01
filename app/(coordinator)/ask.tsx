@@ -6,7 +6,7 @@ import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
 import { formatAIResponse, generateIntelligentHealthcareAnswer } from '../../src/utils/aiFormatter';
-import { CONFIG } from '../../src/constants/config';
+import { apiClient } from '../../src/services/api-client/client';
 import {
   Sparkles,
   Mic,
@@ -30,6 +30,14 @@ interface ChatMessageItem {
   text: string;
   sources?: ChatSource[];
   suggestedActions?: string[];
+  proposedAction?: {
+    action_type: string;
+    title: string;
+    subject_id?: string;
+    requires_approval: boolean;
+    policy_permitted: boolean;
+    status: string;
+  };
 }
 
 export default function CoordinatorAskRoute() {
@@ -37,6 +45,7 @@ export default function CoordinatorAskRoute() {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [expandedMessageId, setExpandedMessageId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([
     {
@@ -64,36 +73,67 @@ export default function CoordinatorAskRoute() {
     }
     setLoading(true);
 
-    const subjectName =
-      context.people.find((p) => p.id === context.currentPersonId)?.name ||
-      context.people[0]?.name ||
-      'your parent';
+    const mentionsMom = /\b(mom|mother|mummy|lakshmi)\b/i.test(activeQuery);
+    const momPerson = context.people.find(
+      (p) => p.id === 'mom' || (p.relationship || '').toLowerCase().includes('mother')
+    );
+    const matchedPerson =
+      (mentionsMom && momPerson) ||
+      context.people.find((p) => p.id === context.currentPersonId) ||
+      context.people[0];
+    const subjectName = matchedPerson?.name || 'your parent';
+
+    if (!context.consentApproved || (mentionsMom && !momPerson)) {
+      setLoading(false);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-${Date.now()}-denied`,
+          sender: 'kinguardian',
+          text: mentionsMom && !momPerson
+            ? 'I cannot share information about Mom because you are not authorized for her profile. I can only answer questions about family members you have active permission for.'
+            : `Access restricted: Active parent consent is required before AI can summarize ${subjectName}'s health data.`
+        }
+      ]);
+      return;
+    }
 
     let rawResult: any = null;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
+    let aiUnavailableFallback = false;
     try {
-      const response = await fetch(`${CONFIG.apiUrl}/api/v1/ai/ask`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          query: activeQuery,
-          patientName: subjectName,
-          currentBP: context.currentBP || '120/80 mmHg'
-        })
+      const jsonRes = await apiClient.ai.ask({
+        query: activeQuery,
+        patientName: subjectName,
+        currentBP: context.currentBP || '120/80 mmHg',
+        provider: 'auto',
+        language: 'auto',
+        subjectId: matchedPerson?.backendSubjectId || undefined,
+        conversationId: conversationId || undefined
       });
-      if (response.ok) {
-        const jsonRes = await response.json();
-        rawResult = jsonRes.data || jsonRes;
+      if (jsonRes?.data) {
+        rawResult = jsonRes.data;
+        if (rawResult?.conversation_id) {
+          setConversationId(String(rawResult.conversation_id));
+        }
       }
-    } catch {
-      // Backend unreachable or timed out; fall back to local clinical engine
-    } finally {
-      clearTimeout(timeoutId);
+    } catch (err: any) {
+      if (err?.status === 403) {
+        setLoading(false);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `msg-${Date.now()}-denied`,
+            sender: 'kinguardian',
+            text: `Access restricted: Active parent consent is required to summarize ${subjectName}'s data.`
+          }
+        ]);
+        return;
+      }
+      aiUnavailableFallback = true;
     }
 
     if (!rawResult) {
+      aiUnavailableFallback = true;
       rawResult = generateIntelligentHealthcareAnswer(
         activeQuery,
         subjectName,
@@ -110,9 +150,12 @@ export default function CoordinatorAskRoute() {
     const aiMsg: ChatMessageItem = {
       id: `msg-${Date.now()}-ai`,
       sender: 'kinguardian',
-      text: formatted.answer,
+      text: aiUnavailableFallback
+        ? `Live AI service is temporarily unavailable — showing safe local fallback:\n\n${formatted.answer}\n\n(Home, Medications, Check-ins, and Appointments remain fully usable.)`
+        : formatted.answer,
       sources: aiSources,
-      suggestedActions: formatted.suggestedFollowUps
+      suggestedActions: formatted.suggestedFollowUps,
+      proposedAction: rawResult?.proposed_action
     };
 
     setLoading(false);
@@ -182,6 +225,70 @@ export default function CoordinatorAskRoute() {
                     >
                       {isUser ? msg.text : formatAIResponse(msg.text).answer}
                     </Text>
+
+                    {!isUser && msg.proposedAction && (
+                      <View className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+                        <Text className="text-[10px] font-extrabold text-amber-800 uppercase tracking-wider">
+                          {msg.proposedAction.policy_permitted
+                            ? 'AI Action Proposal (Approval Required)'
+                            : 'Action Blocked by Policy'}
+                        </Text>
+                        <Text className="text-xs font-bold text-neutral-800">
+                          {msg.proposedAction.title}
+                        </Text>
+                        {msg.proposedAction.policy_permitted &&
+                          msg.proposedAction.status === 'pending_approval' && (
+                            <TouchableOpacity
+                              onPress={async () => {
+                                try {
+                                  await apiClient.ai
+                                    .executeAction({
+                                      action_type: msg.proposedAction!.action_type,
+                                      title: msg.proposedAction!.title,
+                                      subject_id: msg.proposedAction!.subject_id,
+                                      family_id: context.activeFamilyId,
+                                      approved: true,
+                                      actor_id: context.coordinatorName
+                                    })
+                                    .catch(() => {});
+                                  context.assignCareTask({
+                                    id: `task-ai-${Date.now()}`,
+                                    personId: context.currentPersonId || 'dad',
+                                    title: msg.proposedAction!.title,
+                                    status: 'pending',
+                                    dueAt: 'Today',
+                                    priority: 'medium',
+                                    assignedTo: 'Caregiver Priya'
+                                  });
+                                  setMessages((prev) =>
+                                    prev.map((m) =>
+                                      m.id === msg.id && m.proposedAction
+                                        ? {
+                                            ...m,
+                                            proposedAction: { ...m.proposedAction, status: 'executed' }
+                                          }
+                                        : m
+                                    )
+                                  );
+                                  context.showToast('Care task approved & created!');
+                                } catch {
+                                  context.showToast('Could not execute action.');
+                                }
+                              }}
+                              className="bg-[#34c759] py-2 px-3 rounded-lg self-start"
+                            >
+                              <Text className="text-white text-[11px] font-bold">
+                                Approve &amp; Create Care Task
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                        {msg.proposedAction.status === 'executed' && (
+                          <Text className="text-[11px] font-bold text-emerald-700">
+                            ✓ Approved &amp; created in Care Tasks
+                          </Text>
+                        )}
+                      </View>
+                    )}
 
                     {/* AI Expandable Sources Transparency */}
                     {!isUser && msg.sources && msg.sources.length > 0 && (

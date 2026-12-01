@@ -118,6 +118,7 @@ export interface CareTaskCreate {
   category: 'medication' | 'check_in' | 'appointment' | 'general';
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   due_at: ISODateTime;
+  idempotency_key?: string;
 }
 
 export interface CareTaskResponse {
@@ -146,6 +147,7 @@ export interface ConsentGrantRequest {
   subject_id: UUID;
   grantee_profile_id: UUID;
   scope: ConsentScope;
+  expires_in_seconds?: number | null;
 }
 
 export interface ConsentResponse {

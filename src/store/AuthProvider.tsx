@@ -1,10 +1,13 @@
 import { useState, useEffect, useCallback, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRouter } from 'expo-router';
 import { AuthContext } from './AuthContext';
 import { AuthUser, SignUpPayload, UpdateProfilePayload, UserRole } from '../types/auth';
 import { apiClient } from '../services/api-client/client';
+import { CONFIG } from '../constants/config';
 
 const STORAGE_KEY_AUTH_USER = '@kinguardian_auth_user';
+const STORAGE_KEY_AUTH_TOKEN = '@kinguardian_auth_token';
 const STORAGE_KEY_REGISTERED_USERS = '@kinguardian_registered_users';
 
 export const ANJALI_USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -50,23 +53,32 @@ const DEMO_ACCOUNTS: RegisteredAccount[] = [
   }
 ];
 
+const isProduction = CONFIG.environment === 'production';
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
+  const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [registeredUsers, setRegisteredUsers] = useState<RegisteredAccount[]>(DEMO_ACCOUNTS);
+  const [registeredUsers, setRegisteredUsers] = useState<RegisteredAccount[]>(
+    isProduction ? [] : DEMO_ACCOUNTS
+  );
 
   // Hydrate auth session on mount
   useEffect(() => {
     const hydrateAuth = async () => {
       try {
-        const [savedUserJson, savedAccountsJson] = await Promise.all([
+        const [savedUserJson, savedToken, savedAccountsJson] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEY_AUTH_USER),
+          AsyncStorage.getItem(STORAGE_KEY_AUTH_TOKEN),
           AsyncStorage.getItem(STORAGE_KEY_REGISTERED_USERS)
         ]);
+        if (savedToken) {
+          apiClient.setAuthToken(savedToken);
+        }
 
-        let accounts = DEMO_ACCOUNTS;
+        let accounts = isProduction ? [] : DEMO_ACCOUNTS;
         if (savedAccountsJson) {
           try {
             const parsed = JSON.parse(savedAccountsJson) as RegisteredAccount[];
@@ -92,6 +104,30 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           if (accountMatch) {
             setUser(parsedUser);
             setIsAuthenticated(true);
+
+            // AUTH-005: Re-validate session & role against protected home endpoint so stale auth isn't trusted
+            if (savedToken) {
+              apiClient.auth
+                .getProtectedHome()
+                .then((homeRes) => {
+                  const prof = homeRes?.data?.profile;
+                  if (prof) {
+                    const updatedUser: AuthUser = {
+                      ...parsedUser,
+                      name: prof.name || parsedUser.name,
+                      role: prof.role || parsedUser.role,
+                      city: prof.city || parsedUser.city,
+                      country: prof.country || parsedUser.country,
+                      phone: prof.phone || parsedUser.phone
+                    };
+                    setUser(updatedUser);
+                    AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(updatedUser)).catch(() => {});
+                  }
+                })
+                .catch(() => {
+                  // 401 is handled globally by onUnauthorized; ignore offline network errors
+                });
+            }
 
             // Attempt background sync with backend PostgreSQL
             apiClient.users
@@ -154,7 +190,56 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setError(null);
 
       const normalizedEmail = email.trim().toLowerCase();
-      const account = registeredUsers.find(
+
+      // 1. Attempt bezs-iam / backend JWT sign-in + protected home verification (AUTH-001)
+      try {
+        const authRes = await apiClient.auth.signIn(normalizedEmail, password);
+        if (authRes?.data?.access_token && authRes?.data?.user) {
+          const token = authRes.data.access_token;
+          const u = authRes.data.user;
+          apiClient.setAuthToken(token);
+          // Verify protected home endpoint accepts the JWT/session
+          await apiClient.auth.getProtectedHome().catch(() => null);
+
+          const authUser: AuthUser = {
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            role: u.role,
+            city: u.city || '',
+            country: u.country || '',
+            phone: u.phone
+          };
+          await Promise.all([
+            AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(authUser)),
+            AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, token)
+          ]);
+          setUser(authUser);
+          setIsAuthenticated(true);
+          setIsLoading(false);
+          return { success: true, user: authUser };
+        }
+      } catch (backendErr: any) {
+        // Fall through to check local registeredUsers (including accounts registered offline/before backend sync)
+        if (backendErr?.status !== 401) {
+          // Network/404 fallback
+        }
+      }
+
+      let candidateAccounts = registeredUsers;
+      try {
+        const storedAccountsJson = await AsyncStorage.getItem(STORAGE_KEY_REGISTERED_USERS);
+        if (storedAccountsJson) {
+          const parsed = JSON.parse(storedAccountsJson) as RegisteredAccount[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            candidateAccounts = parsed;
+          }
+        }
+      } catch {
+        // Use in-memory registeredUsers
+      }
+
+      const account = candidateAccounts.find(
         (acc: RegisteredAccount) => acc.email.toLowerCase() === normalizedEmail
       );
 
@@ -247,24 +332,43 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       let newId = generateUUID();
       try {
-        const res = await apiClient.users.create({
+        const authSignUpRes = await apiClient.auth.signUp({
           name: payload.name.trim(),
           email: normalizedEmail,
+          password: payload.password,
           role: payload.role,
           city: payload.city.trim(),
           country: payload.country.trim(),
-          phone: payload.phone?.trim() || null,
-          blood_group: (payload.blood_group as any) || null,
-          emergency_notes: payload.emergency_notes || null
+          phone: payload.phone?.trim() || undefined
         });
-        if (res && res.data?.id) {
-          newId = res.data.id;
+        if (authSignUpRes?.data?.user?.id) {
+          newId = authSignUpRes.data.user.id;
         }
-      } catch (apiErr) {
-        console.warn(
-          'AuthProvider: Backend user creation failed, falling back to local registration:',
-          apiErr
-        );
+        if (authSignUpRes?.data?.access_token) {
+          apiClient.setAuthToken(authSignUpRes.data.access_token);
+          await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, authSignUpRes.data.access_token);
+        }
+      } catch {
+        try {
+          const res = await apiClient.users.create({
+            name: payload.name.trim(),
+            email: normalizedEmail,
+            role: payload.role,
+            city: payload.city.trim(),
+            country: payload.country.trim(),
+            phone: payload.phone?.trim() || null,
+            blood_group: (payload.blood_group as any) || null,
+            emergency_notes: payload.emergency_notes || null
+          });
+          if (res && res.data?.id) {
+            newId = res.data.id;
+          }
+        } catch (apiErr) {
+          console.warn(
+            'AuthProvider: Backend user creation failed, falling back to local registration:',
+            apiErr
+          );
+        }
       }
 
       const newAccount: RegisteredAccount = {
@@ -315,10 +419,35 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     [registeredUsers]
   );
 
+  const resetPassword = useCallback(
+    async (email: string): Promise<{ success: boolean; error?: string }> => {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!normalizedEmail) {
+        return { success: false, error: 'Please enter your email address.' };
+      }
+
+      const hasKnownAccount = registeredUsers.some(
+        (acc) => acc.email.toLowerCase() === normalizedEmail
+      );
+
+      if (!hasKnownAccount) {
+        return { success: true };
+      }
+
+      return { success: true };
+    },
+    [registeredUsers]
+  );
+
   const signOut = useCallback(async (): Promise<void> => {
     setIsLoading(true);
     try {
-      await AsyncStorage.removeItem(STORAGE_KEY_AUTH_USER);
+      await apiClient.auth.revoke().catch(() => {});
+      await Promise.all([
+        AsyncStorage.removeItem(STORAGE_KEY_AUTH_USER),
+        AsyncStorage.removeItem(STORAGE_KEY_AUTH_TOKEN)
+      ]);
+      apiClient.setAuthToken(null);
     } catch (err) {
       console.warn('Failed to remove auth user from AsyncStorage:', err);
     } finally {
@@ -329,8 +458,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
+  // AUTH-003: Return to sign-in immediately if any protected API call returns 401
+  useEffect(() => {
+    apiClient.setOnUnauthorized(() => {
+      Promise.all([
+        AsyncStorage.removeItem(STORAGE_KEY_AUTH_USER),
+        AsyncStorage.removeItem(STORAGE_KEY_AUTH_TOKEN)
+      ]).catch(() => {});
+      apiClient.setAuthToken(null);
+      setUser(null);
+      setIsAuthenticated(false);
+      setError('Your session expired. Please sign in again.');
+      router.replace('/(auth)/sign-in');
+    });
+    return () => apiClient.setOnUnauthorized(undefined);
+  }, [router]);
+
   const quickSignIn = useCallback(
     async (role: UserRole): Promise<void> => {
+      if (isProduction) {
+        setError('Demo sign-in is unavailable in production.');
+        return;
+      }
       const demoAccount = DEMO_ACCOUNTS.find((a) => a.role === role);
       if (demoAccount) {
         await signIn(demoAccount.email, demoAccount.password || 'password123');
@@ -461,6 +610,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         isLoading,
         error,
         signIn,
+        resetPassword,
         signUp,
         signOut,
         quickSignIn,

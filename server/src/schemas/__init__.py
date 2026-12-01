@@ -135,3 +135,8 @@ class AskAiRequest(BaseModel):
     query: str = Field(..., min_length=1)
     patientName: str = "Ramesh"
     currentBP: str = "138/88 mmHg"
+    agentRole: Literal["general", "intake", "consult", "previsit", "report"] = "general"
+    provider: Literal["auto", "gemini", "sarvam"] = "auto"
+    language: str = "en-IN"
+    subjectId: Optional[str] = None
+    conversationId: Optional[str] = None

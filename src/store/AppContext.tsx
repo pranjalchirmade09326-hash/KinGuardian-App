@@ -23,10 +23,18 @@ import {
   EmergencyContactUpdate,
   AlertIncident,
   AlertCreateInput,
-  ListAlertsQuery
+  ListAlertsQuery,
+  MedicalProfile,
+  MedicalRecordInput
 } from '../types';
 
 export interface AppContextType {
+  // --- PARENT MEDICAL RECORDS ---
+  medicalProfiles: Record<string, MedicalProfile>;
+  updateMedicalProfile: (personId: string, patch: Partial<MedicalProfile>) => void;
+  addMedicalRecord: (input: MedicalRecordInput) => boolean;
+  removeMedicalRecord: (recordId: string) => void;
+
   // --- EMERGENCY CONTACTS MANAGEMENT (M2) ---
   emergencyContacts: EmergencyContact[];
   fetchEmergencyContacts: (userId?: string) => Promise<EmergencyContact[]>;
@@ -124,7 +132,11 @@ export interface AppContextType {
   handleManualBPLog: (vital: { systolic: number; diastolic: number; note: string }) => void;
   handleManualGlucoseLog: (val: number, note: string) => void;
   handleConfirmMedication: (id: string, name: string, taken: boolean) => void;
-  handleParentCheckIn: (status: 'Good' | 'Tired' | 'Unwell') => void;
+  handleParentCheckIn: (
+    status: 'Good' | 'Tired' | 'Unwell',
+    note?: string,
+    idempotencyKey?: string
+  ) => void | Promise<void>;
   handleUploadDocument: (newDoc: DocumentItem) => void;
   handleAddMedication: (med: { name: string; dosage: string; person: string }) => void;
   handleAddAppointment: (appt: {
@@ -138,6 +150,7 @@ export interface AppContextType {
   handleWearableSyncRefresh: () => void;
   handleSendMessage: (text: string) => void;
   handleMarkRead: (id: string) => void;
+  handleDismissNotification: (id: string) => void;
   handleClearAllNotifications: () => void;
   currentLoopStep: number;
   handleAdvanceLoop: () => void;
@@ -161,6 +174,16 @@ export interface AppContextType {
       | 'parent-feeling-unwell'
   ) => void;
   sendCheckInRequest: () => void;
+  activeFamilyId: string | null;
+  userFamilies: Array<{ id: string; name: string }>;
+  switchFamily: (familyId: string) => Promise<void>;
+  completeOnboarding: (config: {
+    userLoc: string;
+    parentLoc: string;
+    inviteMethod?: 'WhatsApp' | 'SMS' | 'Email';
+    parentName?: string;
+    parentPhone?: string;
+  }) => Promise<string | null>;
 }
 
 export const AppContext = createContext<AppContextType | undefined>(undefined);

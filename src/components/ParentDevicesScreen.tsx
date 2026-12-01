@@ -4,7 +4,6 @@ import {
   Text,
   ScrollView,
   TouchableOpacity,
-  Modal,
   ActivityIndicator,
   Alert
 } from 'react-native';
@@ -63,26 +62,39 @@ export const ParentDevicesScreen: React.FC<ParentDevicesScreenProps> = ({ onBack
     }, 1200);
   };
 
-  // ACTION 2: Connect a new device
-  const handleSelectDeviceToConnect = (name: string) => {
+  // ACTION 2: Connect a new device (Zero-credential Open Wearables OAuth)
+  const handleSelectDeviceToConnect = async (name: string) => {
     setConnectingDeviceName(name);
+    const targetSubject =
+      context?.people.find((p) => p.id === context.currentPersonId || p.id === 'dad') ||
+      context?.people[0];
+    if (targetSubject?.backendSubjectId && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(targetSubject.backendSubjectId)) {
+      const { apiClient } = await import('../services/api-client/client');
+      await apiClient.subjects
+        .connectWearable(targetSubject.backendSubjectId, {
+          provider: name.toLowerCase().replace(/\s+/g, '_'),
+          scopes: ['activity', 'sleep', 'heart_rate']
+        })
+        .catch(() => {});
+    }
     setTimeout(() => {
       setConnectingDeviceName(null);
       setShowConnectModal(false);
       setDeviceConnected(true);
       setLastUpdatedText('Just now');
-      context?.showToast(`${name} connected successfully!`);
+      context?.showToast(`${name} connected via Open Wearables (zero credentials stored)!`);
       Alert.alert(
         'Device Connected',
-        `Your ${name} is now connected. Live steps, heart rate, and health telemetry will automatically update.`
+        `Your ${name} is now connected via Open Wearables OAuth. No provider passwords enter KinGuardian.`
       );
-    }, 1500);
+    }, 900);
   };
 
   const stepProgress = Math.min(Math.round((stepCount / 6000) * 100), 100);
 
   return (
-    <ScrollView className="flex-1 bg-[#f8f9fa]">
+    <View className="flex-1 relative bg-[#f8f9fa]">
+      <ScrollView className="flex-1 bg-[#f8f9fa]">
       {/* Friendly, Large Top Header */}
       <View className="bg-white px-6 pt-6 pb-5 border-b border-slate-100">
         {onBack && (
@@ -299,28 +311,35 @@ export const ParentDevicesScreen: React.FC<ParentDevicesScreenProps> = ({ onBack
           </Text>
         </View>
       </View>
+    </ScrollView>
 
       {/* ========================================================================= */}
       {/* SIMPLE CONNECT MODAL                                                      */}
       {/* ========================================================================= */}
-      <Modal
-        visible={showConnectModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowConnectModal(false)}
-      >
-        <View className="flex-1 bg-black/40 justify-end">
+      {showConnectModal && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: 50,
+            backgroundColor: 'rgba(0,0,0,0.45)',
+            justifyContent: 'flex-end'
+          }}
+        >
           <View
-            style={{ maxWidth: 460, width: '100%', alignSelf: 'center' }}
-            className="bg-white rounded-t-3xl p-6 space-y-5"
+            style={{ maxHeight: '88%', width: '100%' }}
+            className="bg-white rounded-t-3xl p-4 sm:p-5 space-y-4 shadow-2xl overflow-hidden"
           >
             <View className="flex-row items-center justify-between pb-3 border-b border-slate-100">
-              <Text className="text-lg font-black text-slate-900">
+              <Text className="text-base font-black text-slate-900 flex-1 pr-2">
                 Choose health tracker or app
               </Text>
               <TouchableOpacity
                 onPress={() => setShowConnectModal(false)}
-                className="p-2 bg-slate-100 rounded-full"
+                className="px-3 py-1.5 bg-slate-100 rounded-full shrink-0"
               >
                 <Text className="text-xs font-bold text-slate-600">Cancel</Text>
               </TouchableOpacity>
@@ -334,15 +353,23 @@ export const ParentDevicesScreen: React.FC<ParentDevicesScreenProps> = ({ onBack
                 </Text>
               </View>
             ) : (
-              <View className="space-y-3">
+              <ScrollView className="space-y-3" contentContainerStyle={{ gap: 10, paddingBottom: 12 }}>
                 {[
+                  {
+                    name: 'Smart Pillbox (IoT Dispenser)',
+                    desc: 'Auto-logs medication intake when pill slot opens (BLE / Wi-Fi)',
+                    icon: Radio,
+                    color: '#af52de',
+                    bgColor: '#faf5ff',
+                    recommended: true
+                  },
                   {
                     name: 'Google Fit',
                     desc: 'Android Health Connect & Google Account Sync (Live)',
                     icon: Activity,
                     color: '#007aff',
                     bgColor: '#eff6ff',
-                    recommended: true
+                    recommended: false
                   },
                   {
                     name: 'Samsung Health',
@@ -372,18 +399,18 @@ export const ParentDevicesScreen: React.FC<ParentDevicesScreenProps> = ({ onBack
                   <TouchableOpacity
                     key={item.name}
                     onPress={() => handleSelectDeviceToConnect(item.name)}
-                    className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex-row items-center justify-between active:bg-slate-100"
+                    className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex-row items-center justify-between gap-2 active:bg-slate-100"
                   >
-                    <View className="flex-row items-center gap-3">
+                    <View className="flex-row items-center gap-3 flex-1 min-w-0">
                       <View
                         style={{ backgroundColor: item.bgColor }}
-                        className="w-10 h-10 rounded-xl border border-slate-200 items-center justify-center"
+                        className="w-10 h-10 rounded-xl border border-slate-200 items-center justify-center shrink-0"
                       >
                         <item.icon size={20} color={item.color} />
                       </View>
-                      <View>
-                        <View className="flex-row items-center gap-1.5">
-                          <Text className="text-base font-bold text-slate-900">{item.name}</Text>
+                      <View className="flex-1 min-w-0">
+                        <View className="flex-row items-center flex-wrap gap-1.5">
+                          <Text className="text-sm font-bold text-slate-900">{item.name}</Text>
                           {item.recommended && (
                             <View className="bg-blue-100 px-2 py-0.5 rounded-full">
                               <Text className="text-[9px] font-bold text-[#007aff] uppercase">
@@ -392,17 +419,19 @@ export const ParentDevicesScreen: React.FC<ParentDevicesScreenProps> = ({ onBack
                             </View>
                           )}
                         </View>
-                        <Text className="text-xs text-slate-500 font-medium">{item.desc}</Text>
+                        <Text className="text-[11px] text-slate-500 font-medium leading-snug">
+                          {item.desc}
+                        </Text>
                       </View>
                     </View>
-                    <Text className="text-xs font-black text-[#007aff]">Connect</Text>
+                    <Text className="text-xs font-black text-[#007aff] shrink-0">Connect</Text>
                   </TouchableOpacity>
                 ))}
-              </View>
+              </ScrollView>
             )}
           </View>
         </View>
-      </Modal>
-    </ScrollView>
+      )}
+    </View>
   );
 };

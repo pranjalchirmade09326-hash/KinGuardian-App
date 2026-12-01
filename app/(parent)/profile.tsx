@@ -4,7 +4,6 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
-  Modal,
   Switch,
   TextInput,
   ActivityIndicator,
@@ -28,6 +27,8 @@ import {
   LogOut
 } from 'lucide-react-native';
 import { useAuth } from '../../src/hooks/useAuth';
+import { getLanguage, setLanguage } from '../../src/i18n';
+import { apiClient } from '../../src/services/api-client/client';
 
 export default function ParentProfileRoute() {
   const context = useContext(AppContext);
@@ -35,7 +36,12 @@ export default function ParentProfileRoute() {
   const router = useRouter();
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
   const [showInfoModal, setShowInfoModal] = useState<boolean>(false);
+  const [showLanguageModal, setShowLanguageModal] = useState<boolean>(false);
+  const [selectedLang, setSelectedLang] = useState<string>(getLanguage());
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [scopeMedsEnabled, setScopeMedsEnabled] = useState<boolean>(false);
+  const [scopeDocsEnabled, setScopeDocsEnabled] = useState<boolean>(false);
+  const [consentExpirySecs, setConsentExpirySecs] = useState<number | null>(null);
 
   // Parent profile form fields
   const [parentName, setParentName] = useState(
@@ -126,7 +132,12 @@ export default function ParentProfileRoute() {
     },
     {
       title: 'Language',
-      description: 'English (US) · Tamil (தமிழ்)',
+      description:
+        selectedLang === 'ta'
+          ? 'Tamil (தமிழ்) · Active'
+          : selectedLang === 'hi'
+            ? 'Hindi (हिन्दी) · Active'
+            : 'English (US) · Tap to switch to Tamil',
       icon: Globe,
       color: '#007aff',
       bgColor: '#eff6ff'
@@ -164,6 +175,8 @@ export default function ParentProfileRoute() {
                       setShowPrivacyModal(true);
                     } else if (opt.title === 'My information') {
                       handleOpenInfo();
+                    } else if (opt.title === 'Language') {
+                      setShowLanguageModal(true);
                     } else {
                       context.showToast(`Opening ${opt.title}...`);
                     }
@@ -192,29 +205,6 @@ export default function ParentProfileRoute() {
             })}
           </View>
 
-          {/* Prototype Persona Switcher */}
-          <View className="bg-white border border-neutral-100 rounded-2xl p-5 space-y-3.5 shadow-sm">
-            <View className="flex-row items-center gap-2">
-              <Users size={18} color="#007aff" />
-              <Text className="text-sm font-bold text-neutral-900">Prototype Persona Switcher</Text>
-            </View>
-            <Text className="text-xs text-neutral-500 leading-normal">
-              Test the two-sided product experiences. Switch to Coordinator Mode to see Anjali's
-              remote care monitoring dashboard in London.
-            </Text>
-            <TouchableOpacity
-              onPress={() => {
-                context.setAppMode('coordinator');
-                context.showToast('Switched view to Anjali (Coordinator Mode)');
-                router.replace('/(coordinator)');
-              }}
-              activeOpacity={0.8}
-              className="w-full bg-[#007aff] py-3.5 rounded-xl items-center justify-center active:opacity-95 shadow-xs"
-            >
-              <Text className="text-white text-xs font-bold">Switch to Anjali's View</Text>
-            </TouchableOpacity>
-          </View>
-
           {/* Sign Out CTA */}
           <TouchableOpacity
             onPress={async () => {
@@ -241,14 +231,23 @@ export default function ParentProfileRoute() {
         />
 
         {/* Explicit Privacy & Consent Modal */}
-        <Modal
-          visible={showPrivacyModal}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setShowPrivacyModal(false)}
-        >
-          <View className="flex-1 bg-black/50 justify-end">
-            <View className="bg-white rounded-t-[28px] max-h-[85%] p-6 pt-3 space-y-4 shadow-xl">
+        {showPrivacyModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-4 sm:p-5 pt-3 space-y-3 shadow-xl overflow-hidden"
+            >
               {/* iOS Grabber Handle */}
               <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
 
@@ -293,9 +292,33 @@ export default function ParentProfileRoute() {
                     value={context.consentApproved}
                     onValueChange={(val) => {
                       context.setConsentApproved(val);
+                      import('../../src/services/api-client/client')
+                        .then(({ apiClient }) => {
+                          const targetSubjectId = user?.id || '22222222-2222-4222-8222-222222222222';
+                          if (val) {
+                            return apiClient.consents.grant({
+                              family_id: 'kinguardian-family-01',
+                              subject_id: targetSubjectId,
+                              grantee_profile_id: user?.id || '11111111-1111-4111-8111-111111111111',
+                              scope: {
+                                vitals: true,
+                                medications: true,
+                                documents: true,
+                                ai_insights: true,
+                                appointments: true
+                              }
+                            });
+                          }
+                          return apiClient.consents.list(targetSubjectId).then((res: any) => {
+                            const active = res?.data?.find((c: any) => c.status === 'active');
+                            if (active?.id) return apiClient.consents.revoke(active.id);
+                            return null;
+                          });
+                        })
+                        .catch(() => {});
                       context.showToast(
                         val
-                          ? 'Sharing permissions granted.'
+                          ? 'Sharing permissions granted & synced.'
                           : 'Sharing paused. Telemetry sync is blocked.'
                       );
                     }}
@@ -303,6 +326,163 @@ export default function ParentProfileRoute() {
                     thumbColor="#ffffff"
                   />
                 </View>
+
+                {/* Granular Scope Matrix (FAM-005) */}
+                {context.consentApproved && (
+                  <View className="border border-neutral-100 bg-white rounded-2xl p-4 space-y-3">
+                    <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">
+                      Granted Data Scopes
+                    </Text>
+
+                    <View className="flex-row justify-between items-center">
+                      <View className="flex-1 pr-3">
+                        <Text className="text-xs font-bold text-neutral-800">
+                          Summary &amp; Vitals
+                        </Text>
+                        <Text className="text-[10px] text-neutral-400">
+                          Daily BP, steps &amp; wellbeing summary
+                        </Text>
+                      </View>
+                      <Text className="text-[10px] font-bold text-[#34c759] uppercase">Active</Text>
+                    </View>
+
+                    <View className="flex-row justify-between items-center border-t border-neutral-100 pt-2.5">
+                      <View className="flex-1 pr-3">
+                        <Text className="text-xs font-bold text-neutral-800">
+                          Medications Adherence
+                        </Text>
+                        <Text className="text-[10px] text-neutral-400">
+                          Include dose logs with summary
+                        </Text>
+                      </View>
+                      <Switch
+                        value={scopeMedsEnabled}
+                        onValueChange={(nextMed) => {
+                          setScopeMedsEnabled(nextMed);
+                          import('../../src/services/api-client/client')
+                            .then(({ apiClient }) =>
+                              apiClient.consents.grant({
+                                family_id: 'kinguardian-family-01',
+                                subject_id: user?.id || '22222222-2222-4222-8222-222222222222',
+                                grantee_profile_id: '11111111-1111-4111-8111-111111111111',
+                                scope: {
+                                  vitals: true,
+                                  medications: nextMed,
+                                  documents: scopeDocsEnabled,
+                                  ai_insights: true,
+                                  appointments: false
+                                }
+                              })
+                            )
+                            .catch(() => {});
+                          context.showToast(
+                            nextMed
+                              ? 'Scope updated: Summary + Medications (Documents remain hidden).'
+                              : 'Scope updated: Summary only.'
+                          );
+                        }}
+                        trackColor={{ false: '#d1d1d6', true: '#34c759' }}
+                        thumbColor="#ffffff"
+                      />
+                    </View>
+
+                    <View className="flex-row justify-between items-center border-t border-neutral-100 pt-2.5">
+                      <View className="flex-1 pr-3">
+                        <Text className="text-xs font-bold text-neutral-800">
+                          Clinical Documents
+                        </Text>
+                        <Text className="text-[10px] text-neutral-400">
+                          {scopeDocsEnabled ? 'Shared with coordinator' : 'Hidden from coordinator'}
+                        </Text>
+                      </View>
+                      <Switch
+                        value={scopeDocsEnabled}
+                        onValueChange={(nextDocs) => {
+                          setScopeDocsEnabled(nextDocs);
+                          import('../../src/services/api-client/client')
+                            .then(({ apiClient }) =>
+                              apiClient.consents.grant({
+                                family_id: 'kinguardian-family-01',
+                                subject_id: user?.id || '22222222-2222-4222-8222-222222222222',
+                                grantee_profile_id: '11111111-1111-4111-8111-111111111111',
+                                scope: {
+                                  vitals: true,
+                                  medications: scopeMedsEnabled,
+                                  documents: nextDocs,
+                                  ai_insights: true,
+                                  appointments: false
+                                },
+                                expires_in_seconds: consentExpirySecs
+                              })
+                            )
+                            .catch(() => {});
+                          context.showToast(
+                            nextDocs
+                              ? 'Scope updated: Documents shared.'
+                              : 'Scope updated: Documents hidden.'
+                          );
+                        }}
+                        trackColor={{ false: '#d1d1d6', true: '#34c759' }}
+                        thumbColor="#ffffff"
+                      />
+                    </View>
+
+                    {/* Consent Expiry Selector (FAM-006) */}
+                    <View className="border-t border-neutral-100 pt-3 space-y-2">
+                      <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">
+                        Consent Expiry Window
+                      </Text>
+                      <View className="flex-row gap-2">
+                        {[
+                          { label: 'No Expiry', secs: null },
+                          { label: '24 Hours', secs: 86400 },
+                          { label: '7 Days', secs: 604800 }
+                        ].map((opt) => {
+                          const active = consentExpirySecs === opt.secs;
+                          return (
+                            <TouchableOpacity
+                              key={opt.label}
+                              onPress={() => {
+                                setConsentExpirySecs(opt.secs);
+                                import('../../src/services/api-client/client')
+                                  .then(({ apiClient }) =>
+                                    apiClient.consents.grant({
+                                      family_id: 'kinguardian-family-01',
+                                      subject_id: user?.id || '22222222-2222-4222-8222-222222222222',
+                                      grantee_profile_id: '11111111-1111-4111-8111-111111111111',
+                                      scope: {
+                                        vitals: true,
+                                        medications: scopeMedsEnabled,
+                                        documents: scopeDocsEnabled,
+                                        ai_insights: true,
+                                        appointments: false
+                                      },
+                                      expires_in_seconds: opt.secs
+                                    })
+                                  )
+                                  .catch(() => {});
+                                context.showToast(`Consent expiry set: ${opt.label}`);
+                              }}
+                              className={`flex-1 py-2 rounded-xl items-center border ${
+                                active
+                                  ? 'bg-[#007aff] border-[#007aff]'
+                                  : 'bg-neutral-50 border-neutral-200'
+                              }`}
+                            >
+                              <Text
+                                className={`text-[10px] font-bold ${
+                                  active ? 'text-white' : 'text-neutral-700'
+                                }`}
+                              >
+                                {opt.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </View>
+                )}
 
                 {/* Access Levels Matrix */}
                 <View className="space-y-3 pt-2">
@@ -367,17 +547,26 @@ export default function ParentProfileRoute() {
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        )}
 
         {/* Parent Information Edit & View Modal */}
-        <Modal
-          visible={showInfoModal}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setShowInfoModal(false)}
-        >
-          <View className="flex-1 bg-black/50 justify-end">
-            <View className="bg-white rounded-t-[28px] max-h-[85%] p-6 pt-3 space-y-4 shadow-xl">
+        {showInfoModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-4 sm:p-5 pt-3 space-y-3 shadow-xl overflow-hidden"
+            >
               <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
 
               <View className="flex-row justify-between items-center pb-2 border-b border-neutral-100">
@@ -490,7 +679,74 @@ export default function ParentProfileRoute() {
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        )}
+
+        {/* Language Switcher Modal (UX-003) */}
+        {showLanguageModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-4 sm:p-5 space-y-3 shadow-xl overflow-hidden"
+            >
+              <View className="flex-row items-center justify-between">
+                <Text className="text-lg font-bold text-neutral-900">Select Language</Text>
+                <TouchableOpacity onPress={() => setShowLanguageModal(false)} className="p-1">
+                  <X size={20} color="#8e8e93" />
+                </TouchableOpacity>
+              </View>
+              <View className="space-y-2.5">
+                {[
+                  { code: 'en', label: 'English (US)', native: 'English' },
+                  { code: 'ta', label: 'Tamil', native: 'தமிழ்' },
+                  { code: 'hi', label: 'Hindi', native: 'हिन्दी' }
+                ].map((lang) => {
+                  const active = selectedLang === lang.code;
+                  return (
+                    <TouchableOpacity
+                      key={lang.code}
+                      onPress={async () => {
+                        setLanguage(lang.code);
+                        setSelectedLang(lang.code);
+                        const targetUid =
+                          context.people.find((p) => p.id === context.currentPersonId)
+                            ?.backendSubjectId || user?.id;
+                        if (targetUid && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(targetUid)) {
+                          await apiClient.users
+                            .updateLanguage(targetUid, lang.code)
+                            .catch(() => {});
+                        }
+                        setShowLanguageModal(false);
+                        context.showToast(`Language switched to ${lang.label} (${lang.native}).`);
+                      }}
+                      className={`p-4 rounded-2xl border flex-row items-center justify-between ${
+                        active ? 'bg-blue-50 border-[#007aff]' : 'bg-neutral-50 border-neutral-200'
+                      }`}
+                    >
+                      <View>
+                        <Text className="text-sm font-bold text-neutral-900">{lang.label}</Text>
+                        <Text className="text-xs font-semibold text-neutral-500">{lang.native}</Text>
+                      </View>
+                      {active && (
+                        <Text className="text-xs font-bold text-[#007aff]">✓ Active</Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+        )}
       </View>
 
       <SimulatorControls

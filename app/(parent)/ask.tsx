@@ -1,13 +1,13 @@
-import { useContext, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
 import { AppContext } from '../../src/store/AppContext';
 import { ParentBottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
 import { Mic, Volume2, Sparkles, HelpCircle } from 'lucide-react-native';
-import { CONFIG } from '../../src/constants/config';
 import { formatAIResponse } from '../../src/utils/aiFormatter';
+import { apiClient } from '../../src/services/api-client/client';
 
 export default function ParentVoiceRoute() {
   const context = useContext(AppContext);
@@ -16,6 +16,32 @@ export default function ParentVoiceRoute() {
   const [loading, setLoading] = useState(false);
   const [transcript, setTranscript] = useState<string | null>(null);
   const [aiReply, setAiReply] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<any>(null);
+  const mediaStreamRef = useRef<any>(null);
+  const audioChunksRef = useRef<any[]>([]);
+  const speechRecognitionRef = useRef<any>(null);
+  const maxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (maxTimerRef.current) clearTimeout(maxTimerRef.current);
+      if (mediaStreamRef.current) {
+        try {
+          mediaStreamRef.current.getTracks().forEach((t: any) => t.stop());
+        } catch {
+          // ignore
+        }
+      }
+      if (speechRecognitionRef.current) {
+        try {
+          speechRecognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
 
   if (!context) return null;
 
@@ -39,10 +65,6 @@ export default function ParentVoiceRoute() {
       text: 'What does my report mean?',
       reply:
         'Your EKG report shows normal sinus rhythm. All indicators reside in benign, normal ranges.'
-    },
-    {
-      text: `I want to tell ${context.coordinatorName} something.`,
-      reply: `Sure! Just speak after the beep, and I will dispatch a message alert to ${context.coordinatorName} in London.`
     }
   ];
 
@@ -52,28 +74,28 @@ export default function ParentVoiceRoute() {
     setAiReply(null);
 
     let replyText = fallbackReply;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
+    const matchedParent =
+      context.people.find((p) => p.id === context.currentPersonId || p.id === 'dad') ||
+      context.people[0];
     try {
-      const response = await fetch(`${CONFIG.apiUrl}/api/v1/ai/ask`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          query: txt,
-          patientName: context.primaryParentName || 'Parent',
-          currentBP: context.currentBP || '120/80 mmHg'
-        })
+      const jsonRes = await apiClient.ai.ask({
+        query: txt,
+        patientName: context.primaryParentName || 'Parent',
+        currentBP: context.currentBP || '120/80 mmHg',
+        provider: 'auto',
+        language: 'auto',
+        subjectId: matchedParent?.backendSubjectId || undefined,
+        conversationId: conversationId || undefined
       });
-      if (response.ok) {
-        const jsonRes = await response.json();
-        const formatted = formatAIResponse(jsonRes.data || jsonRes);
+      if (jsonRes?.data) {
+        if (jsonRes.data.conversation_id) {
+          setConversationId(String(jsonRes.data.conversation_id));
+        }
+        const formatted = formatAIResponse(jsonRes.data);
         if (formatted.answer) replyText = formatted.answer;
       }
     } catch {
-      // Offline fallback uses simple parent-friendly reply
-    } finally {
-      clearTimeout(timeoutId);
+      replyText = `${fallbackReply}\n\n(AI assistant is temporarily offline — Medicines, Check-in, and Appointments remain available.)`;
     }
 
     setLoading(false);
@@ -81,19 +103,178 @@ export default function ParentVoiceRoute() {
     context.showToast('KinGuardian answered query.');
   };
 
-  const startRecord = () => {
-    setRecording(true);
+  const stopMediaTracks = () => {
+    if (maxTimerRef.current) {
+      clearTimeout(maxTimerRef.current);
+      maxTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      try {
+        mediaStreamRef.current.getTracks().forEach((t: any) => t.stop());
+      } catch {
+        // ignore
+      }
+      mediaStreamRef.current = null;
+    }
+  };
+
+  const stopRecord = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    if (speechRecognitionRef.current) {
+      try {
+        speechRecognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      speechRecognitionRef.current = null;
+    }
+    stopMediaTracks();
+    setRecording(false);
+  };
+
+  const startWebSpeechFallback = () => {
+    const win = typeof window !== 'undefined' ? (window as any) : null;
+    const SpeechRec = win?.SpeechRecognition || win?.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setRecording(false);
+      context.showToast('Microphone not available in this browser. Tap a question below.');
+      return;
+    }
+    try {
+      const recognition = new SpeechRec();
+      recognition.lang = 'en-IN';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      speechRecognitionRef.current = recognition;
+
+      recognition.onresult = (event: any) => {
+        const spoken = event?.results?.[0]?.[0]?.transcript?.trim();
+        setRecording(false);
+        speechRecognitionRef.current = null;
+        if (spoken) {
+          handleSelectPrompt(
+            spoken,
+            `I heard: "${spoken}". Please ask ${context.coordinatorName} or check your Medicines and Appointments tabs.`
+          );
+        } else {
+          context.showToast('Could not hear clearly. Please try again.');
+        }
+      };
+
+      recognition.onerror = () => {
+        setRecording(false);
+        speechRecognitionRef.current = null;
+        context.showToast('Could not access microphone. Please allow mic permission.');
+      };
+
+      recognition.onend = () => {
+        setRecording(false);
+        speechRecognitionRef.current = null;
+      };
+
+      recognition.start();
+    } catch {
+      setRecording(false);
+      context.showToast('Could not start voice recognition.');
+    }
+  };
+
+  const startRecord = async () => {
     setTranscript(null);
     setAiReply(null);
-    context.showToast(`Listening to ${context.primaryParentName}...`);
 
-    setTimeout(() => {
-      setRecording(false);
-      handleSelectPrompt(
-        'What medicines do I take tonight?',
-        'You have Metformin 500mg scheduled at 8:00 PM. Amlodipine was taken this morning.'
-      );
-    }, 2500);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const nav = (window as any).navigator;
+      const MediaRec = (window as any).MediaRecorder;
+      if (nav?.mediaDevices?.getUserMedia && MediaRec) {
+        try {
+          const stream = await nav.mediaDevices.getUserMedia({ audio: true });
+          mediaStreamRef.current = stream;
+          audioChunksRef.current = [];
+          const mimeType = MediaRec.isTypeSupported?.('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : MediaRec.isTypeSupported?.('audio/webm')
+              ? 'audio/webm'
+              : '';
+          const recorder = mimeType ? new MediaRec(stream, { mimeType }) : new MediaRec(stream);
+          mediaRecorderRef.current = recorder;
+
+          recorder.ondataavailable = (e: any) => {
+            if (e?.data && e.data.size > 0) {
+              audioChunksRef.current.push(e.data);
+            }
+          };
+
+          recorder.onstop = async () => {
+            stopMediaTracks();
+            setRecording(false);
+            const blobType = recorder.mimeType || 'audio/webm';
+            const audioBlob = new Blob(audioChunksRef.current, { type: blobType });
+            audioChunksRef.current = [];
+            mediaRecorderRef.current = null;
+
+            if (!audioBlob || audioBlob.size < 256) {
+              context.showToast('No speech detected. Hold or speak clearly.');
+              return;
+            }
+
+            setLoading(true);
+            try {
+              const base64Data: string = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(String(reader.result || ''));
+                reader.onerror = () => reject(new Error('Failed to read audio'));
+                reader.readAsDataURL(audioBlob);
+              });
+
+              const sttRes = await apiClient.ai.stt({
+                audio_base64: base64Data,
+                mime_type: blobType.split(';')[0] || 'audio/webm',
+                language_code: 'unknown'
+              });
+              const spokenText = sttRes?.data?.transcript?.trim();
+              setLoading(false);
+              if (spokenText) {
+                await handleSelectPrompt(
+                  spokenText,
+                  `I heard: "${spokenText}". Please check your Medicines or Appointments tab, or let ${context.coordinatorName} know.`
+                );
+              } else {
+                context.showToast('Could not hear clearly. Please try again.');
+              }
+            } catch {
+              setLoading(false);
+              context.showToast('Voice transcription failed. Please try again.');
+            }
+          };
+
+          setRecording(true);
+          context.showToast(`Listening to ${context.primaryParentName}... Tap red button when done.`);
+          recorder.start();
+          maxTimerRef.current = setTimeout(() => {
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+              mediaRecorderRef.current.stop();
+            }
+          }, 15000);
+          return;
+        } catch {
+          // Fall back to Web Speech API if MediaRecorder/mic failed
+        }
+      }
+      setRecording(true);
+      context.showToast(`Listening to ${context.primaryParentName}...`);
+      startWebSpeechFallback();
+      return;
+    }
+
+    context.showToast('Voice recording on native requires microphone permission.');
   };
 
   return (
@@ -118,7 +299,7 @@ export default function ParentVoiceRoute() {
             {recording ? (
               <View className="items-center space-y-2 py-4">
                 <Text className="text-lg font-bold text-[#ff3b30] animate-pulse">
-                  Listening to Dad...
+                  Listening to {context.primaryParentName}...
                 </Text>
                 <Text className="text-xs text-neutral-400 font-semibold">Speak clearly now</Text>
               </View>
@@ -154,7 +335,7 @@ export default function ParentVoiceRoute() {
             ) : (
               <View className="items-center py-4 space-y-2">
                 <Text className="text-base font-bold text-neutral-800 text-center leading-relaxed">
-                  How can I help you today, Dad?
+                  How can I help you today, {context.primaryParentName}?
                 </Text>
                 <Text className="text-xs font-semibold text-neutral-400 text-center leading-snug">
                   Choose a question below or hold the big microphone to ask anything.
@@ -187,8 +368,8 @@ export default function ParentVoiceRoute() {
           {/* Large Microphone Container */}
           <View className="items-center py-4">
             <TouchableOpacity
-              onPress={startRecord}
-              disabled={recording || loading}
+              onPress={recording ? stopRecord : startRecord}
+              disabled={loading}
               activeOpacity={0.8}
               className={`w-24 h-24 rounded-full items-center justify-center border-4 border-white shadow-xl ${
                 recording ? 'bg-red-500' : 'bg-blue-500'

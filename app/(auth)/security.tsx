@@ -1,6 +1,7 @@
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Heart, ShieldCheck, CheckCircle2, ChevronLeft } from 'lucide-react-native';
+import { ShieldCheck, CheckCircle2, ChevronLeft } from 'lucide-react-native';
+import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
 
 export default function SecurityScreen() {
   const router = useRouter();
@@ -45,18 +46,7 @@ export default function SecurityScreen() {
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
         >
           <ChevronLeft size={20} color="#007aff" />
-          <View
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              backgroundColor: '#007aff',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <Heart size={18} color="#ffffff" />
-          </View>
+          <KinGuardianLogo size={34} borderRadius={10} />
           <Text style={{ fontSize: 18, fontWeight: '900', color: '#0f172a' }}>KinGuardian</Text>
         </TouchableOpacity>
 

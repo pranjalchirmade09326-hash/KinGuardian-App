@@ -15,7 +15,13 @@ import { WhatsAppButton } from './ui/WhatsAppButton';
 import { WhatsAppTemplates } from '../utils/whatsapp';
 
 interface OnboardingScreenProps {
-  onComplete: (config: { userLoc: string; parentLoc: string }) => void;
+  onComplete: (config: {
+    userLoc: string;
+    parentLoc: string;
+    inviteMethod: 'WhatsApp' | 'SMS' | 'Email';
+    parentName?: string;
+    parentPhone?: string;
+  }) => void | Promise<void>;
   onBackToAuth?: () => void;
 }
 
@@ -41,10 +47,12 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   // Invite parent channel
   const [inviteMethod, setInviteMethod] = useState<'WhatsApp' | 'SMS' | 'Email'>('WhatsApp');
 
-  const handleNext = () => {
+  const [isCompleting, setIsCompleting] = useState(false);
+
+  const handleNext = async () => {
     if (step === 5) {
       if ((careTarget === 'Dad' || careTarget === 'Both') && parentName.trim()) {
-        context?.addParent({
+        await context?.addParent({
           name: parentName.trim(),
           relationship: 'Father',
           city: parentCity.trim() || 'Chennai',
@@ -53,7 +61,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         });
       }
       if (careTarget === 'Mom' && parentName.trim()) {
-        context?.addParent({
+        await context?.addParent({
           name: parentName.trim(),
           relationship: 'Mother',
           city: parentCity.trim() || 'Chennai',
@@ -62,7 +70,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         });
       }
       if (careTarget === 'Both' && motherName.trim()) {
-        context?.addParent({
+        await context?.addParent({
           name: motherName.trim(),
           relationship: 'Mother',
           city: motherCity.trim() || parentCity.trim() || 'Chennai',
@@ -75,7 +83,18 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     if (step < 7) {
       setStep(step + 1);
     } else {
-      onComplete({ userLoc, parentLoc });
+      setIsCompleting(true);
+      try {
+        await onComplete({
+          userLoc,
+          parentLoc,
+          inviteMethod,
+          parentName: parentName.trim() || motherName.trim() || undefined,
+          parentPhone: parentPhone.trim() || motherPhone.trim() || undefined
+        });
+      } finally {
+        setIsCompleting(false);
+      }
     }
   };
 
@@ -472,12 +491,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             )}
             <TouchableOpacity
               onPress={handleNext}
+              disabled={isCompleting}
               className={`py-3 rounded-xl items-center justify-center active:scale-95 bg-[#007aff] ${
                 step > 1 ? 'flex-1' : 'w-full'
-              }`}
+              } ${isCompleting ? 'opacity-60' : ''}`}
             >
               <Text className="text-white font-bold text-sm px-4">
-                {step === 7 ? 'Connect Parents' : 'Next'}
+                {step === 7 ? (isCompleting ? 'Connecting...' : 'Connect Parents') : 'Next'}
               </Text>
             </TouchableOpacity>
           </View>

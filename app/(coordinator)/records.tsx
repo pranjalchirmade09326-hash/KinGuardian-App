@@ -35,6 +35,7 @@ export default function CoordinatorRecordsRoute() {
           documents={context.documents}
           onAddDocument={context.handleUploadDocument}
           showToast={context.showToast}
+          onNavigateModule={(route) => router.push(route as any)}
         />
         <BottomNavBar
           activeTab="parents"

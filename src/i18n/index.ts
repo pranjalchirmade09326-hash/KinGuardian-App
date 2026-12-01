@@ -8,12 +8,17 @@ type RecursivePartial<T> = {
 const ta: RecursivePartial<TranslationType> = {
   parentHome: {
     greeting: 'காலை வணக்கம், அப்பா ❤️',
+    syncReassurance: 'அனைத்தும் லண்டனுடன் ஒத்திசைக்கப்பட்டுள்ளது',
     howAreYouFeeling: 'இன்று நீங்கள் எப்படி உணருகிறீர்கள்?',
     feelingGood: 'நன்று',
     feelingOkay: 'பரவாயில்லை',
     feelingNotWell: 'உடல்நிலை சரியில்லை',
     medicinesLabel: 'இன்றைய மருந்துகள்',
-    appointmentLabel: 'அடுத்த சந்திப்பு'
+    appointmentLabel: 'அடுத்த சந்திப்பு',
+    talkToKinGuardian: 'KinGuardian உடன் பேசுங்கள்',
+    sendUpdate: 'புதுப்பிப்பை அனுப்பு',
+    checkInAgain: 'மீண்டும் சரிபார்க்கவும்',
+    thanksDad: '“நன்றி, அப்பா. குடும்பத்திற்கு தகவல் தெரிவிக்கப்பட்டது.”'
   }
 };
 
@@ -52,11 +57,20 @@ const dictionaries: Record<string, any> = {
 };
 
 let currentLanguage = 'en';
+const listeners = new Set<(lang: string) => void>();
 
 export function setLanguage(lang: string) {
   if (dictionaries[lang]) {
     currentLanguage = lang;
+    listeners.forEach((cb) => cb(lang));
   }
+}
+
+export function subscribeLanguage(cb: (lang: string) => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
 }
 
 export function getLanguage(): string {

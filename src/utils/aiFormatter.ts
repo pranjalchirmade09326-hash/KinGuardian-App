@@ -358,7 +358,7 @@ export function generateIntelligentHealthcareAnswer(
         `Upcoming Care Team Consultations for ${pName}:\n\n` +
         `🏥 **Cardiology Video Consultation**:\n` +
         `• **Physician**: Dr. Ramesh Sharma (Apollo Hospital Chennai)\n` +
-        `• **Date & Time**: Tomorrow at **04:00 PM IST** (11:30 AM BST)\n` +
+        `• **Date & Time**: Tomorrow at **04:00 PM IST** (11:30 AM UK local time)\n` +
         `• **Agenda**: Review of 30-day Omron BP trend and summer diuretic timing adjustment.\n` +
         `• **Status**: Telehealth link confirmed & caregiver Suresh will accompany Dad.`,
       citations: [

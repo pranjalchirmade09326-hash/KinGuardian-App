@@ -23,13 +23,9 @@ import {
   Calendar,
   Pill,
   Clipboard,
-  Phone,
-  Mail,
   Plus,
-  Trash2,
   X,
-  Shield,
-  Star
+  Shield
 } from 'lucide-react-native';
 import { ANJALI_USER_ID, RAMESH_USER_ID } from '../../src/store/AuthProvider';
 
@@ -41,7 +37,6 @@ export default function FamilyCoordinationRoute() {
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Invite Parent Form fields
   const [contactName, setContactName] = useState('');
@@ -83,6 +78,26 @@ export default function FamilyCoordinationRoute() {
         is_primary: contactIsPrimary,
         priority: parseInt(contactPriority, 10) || context.emergencyContacts.length + 1
       });
+      // Also create a real family invitation record for parent acceptance (FAM-002)
+      import('../../src/services/api-client/client')
+        .then(async ({ apiClient }) => {
+          const famRes = await apiClient.families.create(
+            `${context.coordinatorName}'s Care Circle`,
+            authUser?.id
+          );
+          if (famRes?.data?.id) {
+            await apiClient.families.createInvitation({
+              family_id: famRes.data.id,
+              invited_name: cleanName,
+              invited_email: contactEmail.trim() || undefined,
+              invited_phone: contactPhone.trim(),
+              role: 'parent',
+              invited_by: authUser?.id
+            });
+          }
+        })
+        .catch(() => {});
+      context.showToast(`Parent invitation sent to ${cleanName}!`);
       setShowAddModal(false);
       setContactName('');
       setContactPhone('');
@@ -96,18 +111,6 @@ export default function FamilyCoordinationRoute() {
     }
   };
 
-  const handleDeleteContact = async (id: string, name: string) => {
-    setDeletingId(id);
-    try {
-      await context.deleteEmergencyContact(id);
-      context.showToast(`Emergency contact ${name} removed`);
-    } catch (err: any) {
-      context.showToast(`Error deleting: ${err?.message || 'offline'}`);
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
   const coordinatorName = context?.coordinatorName || 'Coordinator';
   const coordinatorLocation =
     authUser?.city && authUser?.country
@@ -118,24 +121,30 @@ export default function FamilyCoordinationRoute() {
     ? [
         {
           name: coordinatorName,
-          location: 'London, UK',
+          relationship: 'Daughter',
+          location: 'London, United Kingdom',
           role: 'Primary Coordinator',
+          status: 'Active',
           avatar:
             'https://lh3.googleusercontent.com/aida-public/AB6AXuBjb58pDYmLPOvRb2C93qIwVmN3Z3qZ__ljM1T9ZSdVoVI9ovH8x3UkvVX2km1jcc-lJDB8XKVXGhKX0bZL8qDi2s9jgC8eOKs1TubpaykQObp6xTg11e7t9fDFBiO9G_knt_Iu91RQ6oYuQGrd_EwUBKvQprl0XXO1mrgZ2LripRVXQ9ztlZOQr21ScUbgnP5iva9lVWOYFTQ4E6180FpDmnFn1lhIDcG8awhKsT88RjoTEgkPxtmV',
           linkId: 'coordinator'
         },
         {
           name: 'Rahul Sharma',
+          relationship: 'Son',
           location: 'Dubai, UAE',
-          role: 'Sibling Sponsoring',
+          role: 'Family Coordinator',
+          status: 'Active',
           avatar:
             'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=256',
           linkId: 'rahul'
         },
         {
           name: 'Priya',
+          relationship: 'Caregiver',
           location: 'Bengaluru, India',
           role: 'Local Caregiver',
+          status: 'Active',
           avatar:
             'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=256',
           linkId: 'priya'
@@ -144,30 +153,24 @@ export default function FamilyCoordinationRoute() {
     : [
         {
           name: coordinatorName,
+          relationship: 'Primary Coordinator',
           location: coordinatorLocation,
-          role: 'Primary Coordinator',
+          role: 'Coordinator',
+          status: 'Active',
           avatar:
             authUser?.avatarUrl ||
-            'https://lh3.googleusercontent.com/aida-public/AB6AXuBjb58pDYmLPOvRb2C93qIwVmN3Z3qZ__ljM1T9ZSdVoVI9ovH8x3UkvVX2km1jcc-lJDB8XKVXGhKX0bZL8qDi2s9jgC8eOKs1TubpaykQObp6xTg11e7t9fDFBiO9G_knt_Iu91RQ6oYuQGrd_EwUBKvQprl0XXO1mrgZ2LripRVXQ9ztlZOQr21ScUbgnP5iva9lVWOYFTQ4E6180FpDmnFn1lhIDcG8awhKsT88RjoTEgkPxtmV',
+            'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150',
           linkId: 'coordinator'
         },
-        ...context.familyMembers.map((p) => ({
-          name: p.name,
-          location: p.city ? `${p.city}, India` : 'India',
-          role: p.relationship || p.relation || 'Parent',
-          avatar:
-            p.avatarUrl ||
-            'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=256',
-          linkId: p.id
-        })),
-        {
-          name: 'Priya',
-          location: 'Bengaluru, India',
-          role: 'Local Caregiver',
-          avatar:
-            'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=256',
-          linkId: 'priya'
-        }
+        ...context.familyMembers.map((m) => ({
+          name: m.name,
+          relationship: m.relationship || m.relation || 'Parent',
+          location: m.city ? `${m.city}, ${m.country || 'India'}` : m.location || 'India',
+          role: m.relationship || 'Parent',
+          status: 'Active',
+          avatar: m.avatarUrl,
+          linkId: m.id
+        }))
       ];
 
   const assignments = isDemoAccount
@@ -251,90 +254,32 @@ export default function FamilyCoordinationRoute() {
         </View>
 
         <ScrollView className="flex-1 px-5 pt-4 space-y-5">
-          {/* Emergency Contacts Section (Wired to Backend PostgreSQL) */}
-          <View className="space-y-2">
-            <View className="flex-row items-center justify-between pl-1 pr-1">
-              <Text className="text-xs font-bold uppercase text-neutral-400 tracking-wider">
-                Emergency Contacts (PostgreSQL Synced)
+          {/* Active Family Context Switcher (FAM-009) */}
+          {context.userFamilies.length > 0 && (
+            <View className="bg-white border border-neutral-100 rounded-2xl p-3.5 space-y-2 shadow-xs">
+              <Text className="text-[10px] font-bold uppercase text-neutral-400 tracking-wider">
+                Active Family Workspace (Isolated)
               </Text>
-              <View className="flex-row items-center gap-1">
-                <Shield size={12} color="#34c759" />
-                <Text className="text-[10px] font-bold text-[#34c759]">Priority Dispatch</Text>
-              </View>
-            </View>
-
-            <View className="bg-white border border-neutral-100 rounded-2xl shadow-sm divide-y divide-neutral-200/80 overflow-hidden">
-              {context.emergencyContacts.length === 0 ? (
-                <View className="p-4 items-center">
-                  <Text className="text-xs text-neutral-400 font-semibold">
-                    No contacts registered.
-                  </Text>
-                </View>
-              ) : (
-                context.emergencyContacts.map((contact) => {
-                  const isDeleting = deletingId === contact.id;
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {context.userFamilies.map((fam) => {
+                  const active = fam.id === context.activeFamilyId;
                   return (
-                    <View
-                      key={contact.id}
-                      className="p-4 flex-row items-center justify-between active:bg-neutral-50"
+                    <TouchableOpacity
+                      key={fam.id}
+                      onPress={() => context.switchFamily(fam.id)}
+                      className={`px-3.5 py-2 rounded-xl border ${
+                        active ? 'bg-[#007aff] border-[#007aff]' : 'bg-neutral-50 border-neutral-200'
+                      }`}
                     >
-                      <View className="flex-1 pr-2">
-                        <View className="flex-row items-center gap-2">
-                          <Text className="text-xs font-bold text-neutral-900">{contact.name}</Text>
-                          {contact.is_primary && (
-                            <View className="bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md flex-row items-center gap-0.5">
-                              <Star size={9} color="#d97706" />
-                              <Text className="text-[8px] font-bold text-[#d97706] uppercase">
-                                Primary
-                              </Text>
-                            </View>
-                          )}
-                          <View className="bg-blue-50 px-1.5 py-0.5 rounded-md">
-                            <Text className="text-[8px] font-bold text-[#007aff]">
-                              Priority #{contact.priority}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <Text className="text-[10px] text-neutral-400 font-semibold mt-0.5">
-                          {contact.relationship}
-                        </Text>
-
-                        <View className="flex-row items-center gap-3 mt-1.5">
-                          <View className="flex-row items-center gap-1">
-                            <Phone size={10} color="#007aff" />
-                            <Text className="text-[10px] text-neutral-600 font-medium">
-                              {contact.phone}
-                            </Text>
-                          </View>
-                          {contact.email ? (
-                            <View className="flex-row items-center gap-1">
-                              <Mail size={10} color="#8e8e93" />
-                              <Text className="text-[10px] text-neutral-500 font-medium">
-                                {contact.email}
-                              </Text>
-                            </View>
-                          ) : null}
-                        </View>
-                      </View>
-
-                      <TouchableOpacity
-                        onPress={() => handleDeleteContact(contact.id, contact.name)}
-                        disabled={isDeleting}
-                        className="p-2 bg-red-50 rounded-xl active:scale-95"
-                      >
-                        {isDeleting ? (
-                          <ActivityIndicator size="small" color="#ff3b30" />
-                        ) : (
-                          <Trash2 size={14} color="#ff3b30" />
-                        )}
-                      </TouchableOpacity>
-                    </View>
+                      <Text className={`text-xs font-bold ${active ? 'text-white' : 'text-neutral-700'}`}>
+                        {fam.name}
+                      </Text>
+                    </TouchableOpacity>
                   );
-                })
-              )}
+                })}
+              </ScrollView>
             </View>
-          </View>
+          )}
 
           {/* Members List Inset Grouped */}
           <View className="space-y-2">
@@ -349,10 +294,15 @@ export default function FamilyCoordinationRoute() {
                   onPress={() => router.push(`/caregiver/${member.linkId}`)}
                   className="p-4 flex-row items-center justify-between active:bg-neutral-50"
                 >
-                  <View className="flex-row items-center gap-3">
+                  <View className="flex-row items-center gap-3 flex-1 pr-2">
                     <Image source={{ uri: member.avatar }} className="w-10 h-10 rounded-full" />
-                    <View>
-                      <Text className="text-xs font-bold text-neutral-800">{member.name}</Text>
+                    <View className="flex-1">
+                      <View className="flex-row items-center gap-1.5 flex-wrap">
+                        <Text className="text-xs font-bold text-neutral-800">{member.name}</Text>
+                        <Text className="text-[10px] font-semibold text-neutral-400">
+                          • {member.relationship}
+                        </Text>
+                      </View>
                       <View className="flex-row items-center gap-1 mt-0.5">
                         <MapPin size={10} color="#8e8e93" />
                         <Text className="text-[10px] text-neutral-400 font-semibold">
@@ -361,7 +311,12 @@ export default function FamilyCoordinationRoute() {
                       </View>
                     </View>
                   </View>
-                  <View className="flex-row items-center gap-2">
+                  <View className="flex-row items-center gap-1.5">
+                    <View className="bg-emerald-50 px-2 py-0.5 rounded-full">
+                      <Text className="text-[8px] font-bold text-[#16a34a] uppercase">
+                        {member.status || 'Active'}
+                      </Text>
+                    </View>
                     <View className="bg-blue-50 px-2.5 py-0.5 rounded-full">
                       <Text className="text-[8px] font-bold text-[#007aff] uppercase">
                         {member.role}

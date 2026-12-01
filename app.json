@@ -4,6 +4,7 @@
     "slug": "kinguardian-prototype",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "scheme": "kinguardian",
 
@@ -20,7 +21,8 @@
         "android.permission.health.READ_BLOOD_PRESSURE"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#2a14b4"
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#0c2d6b"
       }
     },
     "web": {

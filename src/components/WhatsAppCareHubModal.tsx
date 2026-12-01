@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal } from 'react-native';
+import { AppContext } from '../store/AppContext';
 import {
   X,
   MessageCircle,
@@ -26,11 +27,13 @@ export const WhatsAppCareHubModal: React.FC<WhatsAppCareHubModalProps> = ({
   visible,
   onClose,
   defaultPhone = '9270756299',
-  defaultRecipientName = 'Dad Ramesh',
+  defaultRecipientName,
   onSimulatedReply
 }) => {
+  const context = useContext(AppContext);
   const [recipientPhone, setRecipientPhone] = useState(defaultPhone);
-  const recipientName = defaultRecipientName;
+  const recipientName = defaultRecipientName || context?.primaryParentName || 'Parent';
+  const coordFirstName = context?.coordinatorName?.split(' ')[0] || 'Beta';
   const [selectedTemplate, setSelectedTemplate] = useState<
     'digest' | 'alert' | 'medication' | 'checkin'
   >('digest');
@@ -101,7 +104,7 @@ export const WhatsAppCareHubModal: React.FC<WhatsAppCareHubModalProps> = ({
   };
 
   const handleSimulateReply = () => {
-    let replyText = 'Haan Anjali beta, medicine le li hai aur BP bhi 120/80 normal hai. Sab theek!';
+    let replyText = `Haan ${coordFirstName} beta, medicine le li hai aur BP bhi 120/80 normal hai. Sab theek!`;
     if (selectedTemplate === 'alert') {
       replyText = 'Haan beta, maine 1 glass paani pi liya hai aur baitha hoon. Refresh ho rha hai.';
     }
@@ -125,9 +128,6 @@ export const WhatsAppCareHubModal: React.FC<WhatsAppCareHubModalProps> = ({
               </View>
               <View>
                 <Text className="text-base font-black text-white">WhatsApp Family Care Hub</Text>
-                <Text className="text-[11px] text-emerald-100 font-medium">
-                  Direct Cross-Border Dispatch & Sync
-                </Text>
               </View>
             </View>
 

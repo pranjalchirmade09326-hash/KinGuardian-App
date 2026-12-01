@@ -14,7 +14,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-COPY requirements.txt ./
+COPY server/requirements.txt ./
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
@@ -38,8 +38,9 @@ WORKDIR /app
 RUN groupadd --system appuser && useradd --system --gid appuser appuser
 
 COPY --from=builder /opt/venv /opt/venv
-COPY --chown=appuser:appuser src/ ./src/
-COPY --chown=appuser:appuser whatsapp_webhook_server.py ./
+COPY --chown=appuser:appuser server/src/ ./src/
+COPY --chown=appuser:appuser agent/ ./agent/
+COPY --chown=appuser:appuser server/whatsapp_webhook_server.py ./
 
 USER appuser
 

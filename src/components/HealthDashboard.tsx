@@ -20,12 +20,15 @@ import { openWhatsApp, WhatsAppTemplates } from '../utils/whatsapp';
 import { HealthObservation, Person } from '../types';
 import {
   formatTimeForCoordinator,
+  formatTimeForParent,
+  getTimezoneAbbreviation,
   getTimezoneForLocation,
   formatLiveClock
 } from '../utils/timezone';
 import { AppContext } from '../store/AppContext';
 import { AuthContext } from '../store/AuthContext';
 import { RAMESH_USER_ID } from '../store/AuthProvider';
+import { apiClient } from '../services/api-client/client';
 
 interface HealthDashboardProps {
   observation: HealthObservation;
@@ -59,6 +62,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   onViewVitalDetail,
   currentBP,
   isAtorvastatinTaken,
+  onRemindDad,
+  onViewMedication,
   onOpenNotifications,
   unreadCount,
   currentScenario = 'normal',
@@ -80,6 +85,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   const parentTz = getTimezoneForLocation(people[0]?.city, people[0]?.country || 'India');
   const coordinatorLiveTime = formatLiveClock(now, coordinatorTz);
   const parentLiveTime = formatLiveClock(now, parentTz);
+  const rawCoordinatorHour = Number(
+    now.toLocaleString('en-US', { timeZone: coordinatorTz, hour: '2-digit', hour12: false })
+  );
+  const coordinatorHour = Number.isFinite(rawCoordinatorHour) ? rawCoordinatorHour % 24 : now.getHours();
+  const greeting =
+    coordinatorHour < 12 ? 'Good morning' : coordinatorHour < 17 ? 'Good afternoon' : 'Good evening';
 
   const parentMembers = people.filter((p) => {
     const rel = (p.relationship || p.relation || '').toLowerCase();
@@ -94,6 +105,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   const bpSystolic = parseInt(currentBP.split('/')[0] || '120', 10);
   const needsAttention = bpSystolic >= 140 && parentMembers.length > 0;
   const dad = parentMembers.find((p) => p.id === 'dad') || parentMembers[0];
+  const primaryParentName = context?.primaryParentName?.trim() || dad?.name || 'Parent';
+  const primaryParentFirstName = primaryParentName.split(' ')[0] || 'Parent';
 
   // Automatic vital spike detection and persistence to POST /api/v1/alerts
   useEffect(() => {
@@ -150,6 +163,124 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   }
 
   const unresolvedAlerts = context?.activeAlerts?.filter((a) => a.status !== 'resolved') || [];
+  const [homeDataStatus, setHomeDataStatus] = useState<'reassurance' | 'no_recent_data' | null>(null);
+  const [homeGuardianMoment, setHomeGuardianMoment] = useState<{
+    id: string;
+    subject_name?: string;
+    title: string;
+    summary: string;
+    severity?: string;
+    evidence?: Record<string, any>;
+  } | null>(null);
+
+  const [homeMedications, setHomeMedications] = useState<
+    Array<{
+      id: string;
+      medication_name: string;
+      dose?: string;
+      scheduled_time?: string;
+      status: string;
+    }>
+  >([]);
+  const [homeAppointments, setHomeAppointments] = useState<
+    Array<{
+      id: string;
+      title: string;
+      doctor_name?: string;
+      clinic_name?: string;
+      scheduled_at: string;
+      subject_timezone?: string;
+      subject_city?: string;
+      status?: string;
+    }>
+  >([]);
+  const [homeCheckins, setHomeCheckins] = useState<
+    Array<{
+      id: string;
+      feeling: string;
+      note?: string;
+      recorded_at?: string;
+      restricted?: boolean;
+    }>
+  >([]);
+
+  useEffect(() => {
+    let active = true;
+    if (!context?.activeFamilyId) return;
+    apiClient.families
+      .getHome(context.activeFamilyId)
+      .then((res) => {
+        if (!active || !res?.data) return;
+        setHomeGuardianMoment(res.data.guardian_moment || null);
+        if (Array.isArray(res.data.medications)) {
+          setHomeMedications(res.data.medications);
+        }
+        if (Array.isArray(res.data.appointments)) {
+          setHomeAppointments(res.data.appointments);
+        }
+        if (Array.isArray(res.data.checkins)) {
+          setHomeCheckins(res.data.checkins);
+        }
+        if (res.data.attention_state === 'no_recent_data') {
+          setHomeDataStatus('no_recent_data');
+        } else if (res.data.attention_state === 'reassurance') {
+          setHomeDataStatus('reassurance');
+        } else {
+          setHomeDataStatus(null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [context?.activeFamilyId]);
+
+  const contextInsight = context?.aiInsights?.find(
+    (ins) =>
+      ins.title?.toLowerCase().includes('step') ||
+      ins.title?.toLowerCase().includes('guardian') ||
+      ins.title?.toLowerCase().includes('pattern') ||
+      ins.severity === 'attention'
+  );
+  const obsSummary = context?.observations?.[dad?.id || 'dad'];
+  const activeGuardianMoment =
+    homeGuardianMoment ||
+    (currentScenario === 'guardian-moment'
+      ? {
+          id: 'scenario-gm',
+          subject_name: primaryParentFirstName,
+          title: 'Step activity decrease detected',
+          summary: `I noticed ${primaryParentFirstName}'s daily step count decreased to 1,200. This is different from ${primaryParentFirstName}'s usual pattern. You may want to check in.`,
+          severity: 'medium',
+          evidence: {
+            source: 'Wearable / FHIR Observation',
+            steps: '1,200',
+            bp: currentBP,
+            sleep_hours: '6h 10m'
+          }
+        }
+      : contextInsight
+        ? {
+            id: contextInsight.id,
+            subject_name: primaryParentFirstName,
+            title: contextInsight.title,
+            summary: contextInsight.summary,
+            severity: contextInsight.severity || 'medium',
+            evidence: {
+              source: obsSummary?.badge || 'AI Insight + Wearable / FHIR',
+              bp: currentBP,
+              steps: '1,200',
+              sleep_hours: '6h 40m'
+            }
+          }
+        : null);
+
+  const hasLocalEvents =
+    (context?.healthEvents?.length || 0) > 0 ||
+    (context?.syncLogs?.some((s) => s.status === 'success') || false) ||
+    (context?.aiInsights?.length || 0) > 0 ||
+    (context?.notifications?.some((n) => n.recipient !== 'parent') || false);
+  const hasRecentEvents = homeDataStatus ? homeDataStatus === 'reassurance' : hasLocalEvents;
 
   return (
     <View className="flex-1 bg-[#f2f2f7]">
@@ -161,27 +292,27 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               Coordinator Portal
             </Text>
             <Text className="text-2xl font-bold text-neutral-900 tracking-tight mt-0.5">
-              Good morning, {context?.coordinatorName?.split(' ')[0] || 'Coordinator'}
+              {greeting}, {context?.coordinatorName?.split(' ')[0] || 'Coordinator'}
             </Text>
           </View>
           <View className="flex-row items-center gap-2">
             <TouchableOpacity
               onPress={onOpenNotifications}
-              className="w-9 h-9 bg-neutral-100 rounded-full items-center justify-center relative active:scale-95"
+              className="w-10 h-10 bg-neutral-100 rounded-full items-center justify-center relative active:scale-95"
             >
-              <Bell size={16} color="#007aff" />
+              <Bell size={18} color="#007aff" />
               {unreadCount > 0 && (
-                <View className="absolute -top-1 -right-1 bg-[#ff3b30] w-4.5 h-4.5 rounded-full items-center justify-center border border-white">
-                  <Text className="text-white text-[8px] font-bold">{unreadCount}</Text>
+                <View className="absolute -top-0.5 -right-0.5 bg-[#ff3b30] min-w-[18px] h-[18px] px-1 rounded-full items-center justify-center border border-white">
+                  <Text className="text-white text-[9px] font-bold">{unreadCount}</Text>
                 </View>
               )}
             </TouchableOpacity>
 
             <TouchableOpacity
               onPress={() => onOpenQuickActions('menu')}
-              className="w-9 h-9 bg-neutral-100 rounded-full items-center justify-center active:scale-95"
+              className="w-10 h-10 bg-neutral-100 rounded-full items-center justify-center active:scale-95"
             >
-              <Clock size={16} color="#007aff" />
+              <Clock size={18} color="#007aff" />
             </TouchableOpacity>
           </View>
         </View>
@@ -204,7 +335,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         </View>
       </View>
 
-      <ScrollView className="flex-1 px-5 pt-4 space-y-5">
+      <ScrollView
+        className="flex-1 px-4 pt-4 space-y-5"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 24 }}
+      >
         {/* Today's Attention Alert Section */}
         <View className="space-y-2">
           <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider pl-1">
@@ -381,31 +516,55 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </View>
               </View>
             </View>
-          ) : currentScenario === 'guardian-moment' ? (
-            /* Guardian Moment Alert Card */
+          ) : activeGuardianMoment ? (
+            /* Guardian Moment Alert Card (COORD-003: Prominent, Actionable & Cites Underlying Data) */
             <View className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-3 border-l-4 border-[#ff9500]">
               <View className="flex-row justify-between items-start">
                 <View className="flex-row items-center gap-2">
                   <AlertTriangle size={15} color="#ff9500" />
                   <Text className="text-xs font-bold text-neutral-800">
-                    Something changed with Dad
+                    Something changed with {activeGuardianMoment.subject_name || primaryParentFirstName}
                   </Text>
                 </View>
                 <View className="bg-orange-50 px-2.5 py-0.5 rounded-full">
                   <Text className="text-[8px] font-bold text-[#ff9500] uppercase">
-                    AI Observation
+                    Guardian Moment
                   </Text>
                 </View>
               </View>
 
-              <View className="space-y-1">
+              <View className="space-y-1.5">
                 <Text className="text-base font-bold text-neutral-900 tracking-tight">
-                  Step activity decrease detected
+                  {activeGuardianMoment.title}
                 </Text>
                 <Text className="text-xs text-neutral-500 leading-normal mt-0.5">
-                  I noticed Dad's daily step count decreased to 1,200. This is different from Dad's
-                  usual pattern. You may want to check in.
+                  {activeGuardianMoment.summary}
                 </Text>
+                {activeGuardianMoment.evidence && (
+                  <View className="mt-1.5 bg-amber-50/70 border border-amber-200/80 rounded-xl px-3 py-2">
+                    <Text className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">
+                      Cited Data ({activeGuardianMoment.evidence.source || 'Wearable / FHIR'})
+                    </Text>
+                    <Text className="text-[11px] font-semibold text-amber-900 mt-0.5">
+                      {[
+                        activeGuardianMoment.evidence.steps !== undefined
+                          ? `Steps: ${activeGuardianMoment.evidence.steps}`
+                          : null,
+                        activeGuardianMoment.evidence.bp
+                          ? `BP: ${activeGuardianMoment.evidence.bp}`
+                          : null,
+                        activeGuardianMoment.evidence.sleep_hours !== undefined
+                          ? `Sleep: ${activeGuardianMoment.evidence.sleep_hours}`
+                          : null,
+                        activeGuardianMoment.evidence.heart_rate
+                          ? `HR: ${activeGuardianMoment.evidence.heart_rate} bpm`
+                          : null
+                      ]
+                        .filter(Boolean)
+                        .join('  •  ')}
+                    </Text>
+                  </View>
+                )}
               </View>
 
               <View className="space-y-2 pt-1">
@@ -414,7 +573,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   className="w-full bg-[#ff9500] py-3 rounded-2xl items-center justify-center active:scale-95"
                 >
                   <Text className="text-white text-xs font-bold uppercase tracking-wider">
-                    Check in with Dad
+                    Check in with {activeGuardianMoment.subject_name || primaryParentFirstName}
                   </Text>
                 </TouchableOpacity>
 
@@ -422,14 +581,16 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   onPress={() => {
                     openWhatsApp({
                       phone: '9270756299',
-                      text: WhatsAppTemplates.checkInRequest(context?.primaryParentName || 'Dad')
+                      text: WhatsAppTemplates.checkInRequest(
+                        activeGuardianMoment.subject_name || context?.primaryParentName || 'Dad'
+                      )
                     });
                   }}
                   className="w-full bg-[#25D366] py-2.5 rounded-2xl flex-row items-center justify-center gap-2 active:opacity-90"
                 >
                   <MessageCircle size={14} color="#ffffff" />
                   <Text className="text-white text-xs font-bold uppercase tracking-wider">
-                    WhatsApp Dad
+                    WhatsApp {activeGuardianMoment.subject_name || primaryParentFirstName}
                   </Text>
                 </TouchableOpacity>
 
@@ -438,7 +599,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   className="w-full bg-neutral-50 py-3 rounded-2xl items-center justify-center border border-neutral-100 active:scale-95"
                 >
                   <Text className="text-neutral-600 text-xs font-semibold">
-                    Review Activity Trend
+                    Review Activity Trend & Evidence
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -517,11 +678,13 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               </TouchableOpacity>
             </View>
           ) : (
-            /* Anxiety-reducing Calming Reassurance Card */
+            /* Anxiety-reducing Calming Reassurance / No-Recent-Events Card (COORD-002) */
             <View className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-3 border-l-4 border-[#34c759]">
               <View className="flex-row items-center gap-2">
                 <CheckCircle2 size={15} color="#34c759" />
-                <Text className="text-xs font-bold text-[#34c759]">All Statuses Optimal</Text>
+                <Text className="text-xs font-bold text-[#34c759]">
+                  {hasRecentEvents ? 'All Statuses Optimal' : 'No Recent Events'}
+                </Text>
               </View>
 
               <View className="space-y-1">
@@ -529,16 +692,18 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   “Nothing needs your attention right now.”
                 </Text>
                 <Text className="text-xs text-neutral-400 leading-normal">
-                  {parentMembers.map((p) => p.name.split(' ')[0]).join(' and ')}'s recent information looks consistent with their usual patterns.
+                  {hasRecentEvents
+                    ? `${parentMembers.map((p) => p.name.split(' ')[0]).join(' and ')}'s recent information looks consistent with their usual patterns.`
+                    : `No recent health events, check-ins, or alerts recorded for ${parentMembers.map((p) => p.name.split(' ')[0]).join(' and ')} yet.`}
                 </Text>
               </View>
 
               <View className="pt-2 border-t border-neutral-100 flex-row items-center justify-between">
                 <Text className="text-[9px] font-bold text-neutral-400">
-                  Connected devices synced
+                  {hasRecentEvents ? 'Connected devices synced' : 'Awaiting first check-in or wearable sync'}
                 </Text>
                 <Text className="text-[9px] font-bold text-neutral-400">
-                  Last updated: Just now
+                  {hasRecentEvents ? 'Last updated: Just now' : 'No active alerts'}
                 </Text>
               </View>
             </View>
@@ -612,56 +777,180 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </Text>
 
           <View className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4">
-            {/* Meds task */}
-            <View className="flex-row items-start gap-3">
-              <View className="w-8 h-8 rounded-full bg-[#eff6ff] items-center justify-center shrink-0">
-                <Pill size={14} color="#007aff" />
-              </View>
-              <View className="flex-1 space-y-0.5">
-                <Text className="text-xs font-bold text-neutral-800">Medication</Text>
-                <Text className="text-[10px] text-neutral-400 font-semibold">
-                  Atorvastatin 20mg • Evening dosage
-                </Text>
-              </View>
-              <View
-                className={`px-2.5 py-0.5 rounded-full ${isAtorvastatinTaken ? 'bg-emerald-50' : 'bg-orange-50'}`}
-              >
-                <Text
-                  className={`text-[8px] font-bold uppercase ${isAtorvastatinTaken ? 'text-[#34c759]' : 'text-[#ff9500]'}`}
-                >
-                  {isAtorvastatinTaken ? 'Taken' : 'Pending'}
-                </Text>
-              </View>
-            </View>
+            {/* Meds task (COORD-004: Medication status & next action on Home) */}
+            {(() => {
+              const dbPendingMed =
+                homeMedications.find((m) => m.status === 'pending' || m.status === 'missed') ||
+                homeMedications[0];
+              const ctxPendingMed =
+                context?.medications?.find(
+                  (m) => m.status === 'upcoming' || m.status === 'missed'
+                ) || context?.medications?.[0];
+              const medBaseName = dbPendingMed?.medication_name || ctxPendingMed?.name || 'Atorvastatin';
+              const medDose = dbPendingMed?.dose || ctxPendingMed?.dose || '20mg';
+              const medName = `${medBaseName}${medDose ? ` ${medDose}` : ''}`;
+              const medSchedule =
+                dbPendingMed?.scheduled_time || ctxPendingMed?.scheduledTime || 'Evening dosage';
+              const medStatus = dbPendingMed
+                ? dbPendingMed.status
+                : ctxPendingMed
+                  ? ctxPendingMed.status
+                  : isAtorvastatinTaken
+                    ? 'taken'
+                    : 'pending';
+              const isMedTaken = medStatus === 'taken';
+              const isMedMissed = medStatus === 'missed';
 
-            {/* Appointment task */}
-            <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-              <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
-                <Calendar size={14} color="#ff3b30" />
-              </View>
-              <View className="flex-1 space-y-0.5">
-                <Text className="text-xs font-bold text-neutral-800">Appointment</Text>
-                <Text className="text-[10px] text-neutral-400 font-semibold">
-                  Cardiology Video Visit •{' '}
-                  {currentScenario === 'upcoming-appointment'
-                    ? 'Tomorrow 4:00 PM IST'
-                    : 'Tomorrow 10:30 AM'}
-                </Text>
-                {currentScenario === 'upcoming-appointment' && (
-                  <TouchableOpacity
-                    onPress={() => router.push('/parent/dad/prepare')}
-                    className="bg-[#007aff] px-3.5 py-2 rounded-xl self-start mt-2 active:scale-95"
-                  >
-                    <Text className="text-white text-[10px] font-bold uppercase">
-                      Prepare for appointment
+              return (
+                <View className="space-y-2.5">
+                  <View className="flex-row items-start gap-3">
+                    <View className="w-8 h-8 rounded-full bg-[#eff6ff] items-center justify-center shrink-0">
+                      <Pill size={14} color="#007aff" />
+                    </View>
+                    <View className="flex-1 space-y-0.5">
+                      <Text className="text-xs font-bold text-neutral-800">
+                        Medication ({primaryParentFirstName})
+                      </Text>
+                      <Text className="text-[10px] text-neutral-500 font-semibold">
+                        {medName} • {medSchedule}
+                      </Text>
+                    </View>
+                    <View
+                      className={`px-2.5 py-0.5 rounded-full ${
+                        isMedTaken ? 'bg-emerald-50' : isMedMissed ? 'bg-red-50' : 'bg-orange-50'
+                      }`}
+                    >
+                      <Text
+                        className={`text-[8px] font-bold uppercase ${
+                          isMedTaken
+                            ? 'text-[#34c759]'
+                            : isMedMissed
+                              ? 'text-[#ff3b30]'
+                              : 'text-[#ff9500]'
+                        }`}
+                      >
+                        {isMedTaken ? 'Taken' : isMedMissed ? 'Due / Missed' : 'Due Today'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {!isMedTaken && (
+                    <View className="flex-row gap-2 pl-11">
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (ctxPendingMed && context?.sendMedicationReminder) {
+                            context.sendMedicationReminder(ctxPendingMed.id);
+                          } else {
+                            onRemindDad();
+                          }
+                        }}
+                        className="bg-[#007aff] px-3 py-1.5 rounded-lg active:scale-95"
+                      >
+                        <Text className="text-white text-[10px] font-bold">
+                          Remind {primaryParentFirstName}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => {
+                          openWhatsApp({
+                            phone: '9270756299',
+                            text: WhatsAppTemplates.medicationReminder(
+                              primaryParentFirstName,
+                              medBaseName,
+                              medDose,
+                              medSchedule
+                            )
+                          });
+                        }}
+                        className="bg-[#25D366] px-3 py-1.5 rounded-lg active:opacity-90"
+                      >
+                        <Text className="text-white text-[10px] font-bold">WhatsApp</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={onViewMedication}
+                        className="bg-neutral-100 px-3 py-1.5 rounded-lg active:scale-95"
+                      >
+                        <Text className="text-neutral-700 text-[10px] font-bold">Care Plan</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              );
+            })()}
+
+            {/* Appointment task (COORD-005: Local parent time & timezone context) */}
+            {(() => {
+              const dbAppt = homeAppointments[0];
+              const ctxAppt = context?.appointments?.[0];
+              const apptTitle =
+                dbAppt?.title ||
+                (ctxAppt ? `${ctxAppt.specialty} (${ctxAppt.doctorName})` : 'Cardiology Video Visit');
+              const apptTimeZone =
+                dbAppt?.subject_timezone ||
+                dad?.timezone ||
+                getTimezoneForLocation(dbAppt?.subject_city || dad?.city, dad?.country || 'India');
+              const apptCity = dbAppt?.subject_city || dad?.city || 'Chennai';
+              const parentZoneAbbr = getTimezoneAbbreviation(now, apptTimeZone) || 'IST';
+              const coordZoneAbbr = getTimezoneAbbreviation(now, coordinatorTz) || 'Local';
+
+              let parentTimeLabel =
+                currentScenario === 'upcoming-appointment'
+                  ? `Tomorrow 4:00 PM ${parentZoneAbbr}`
+                  : `Tomorrow 10:30 AM ${parentZoneAbbr}`;
+              let coordTimeLabel: string | null = null;
+
+              if (dbAppt?.scheduled_at) {
+                const apptDate = new Date(dbAppt.scheduled_at);
+                if (!Number.isNaN(apptDate.getTime())) {
+                  const formattedParent = formatTimeForParent(dbAppt.scheduled_at, apptTimeZone);
+                  const dateLabel = apptDate.toLocaleDateString('en-US', {
+                    timeZone: apptTimeZone,
+                    month: 'short',
+                    day: 'numeric'
+                  });
+                  parentTimeLabel = `${dateLabel}, ${formattedParent} ${parentZoneAbbr}`;
+                  if (coordinatorTz !== apptTimeZone) {
+                    const formattedCoord = formatTimeForParent(dbAppt.scheduled_at, coordinatorTz);
+                    coordTimeLabel = `Your time: ${formattedCoord} ${coordZoneAbbr}`;
+                  }
+                }
+              } else if (ctxAppt?.date || ctxAppt?.time) {
+                parentTimeLabel = `${[ctxAppt.date, ctxAppt.time].filter(Boolean).join(', ')} ${parentZoneAbbr}`;
+              }
+
+              return (
+                <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
+                  <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
+                    <Calendar size={14} color="#ff3b30" />
+                  </View>
+                  <View className="flex-1 space-y-0.5">
+                    <Text className="text-xs font-bold text-neutral-800">Appointment</Text>
+                    <Text className="text-[10px] text-neutral-600 font-semibold">
+                      {apptTitle} • {parentTimeLabel}
                     </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-              <View className="bg-blue-50 px-2 py-0.5 rounded-full">
-                <Text className="text-[8px] font-bold text-[#007aff] uppercase">Scheduled</Text>
-              </View>
-            </View>
+                    <Text className="text-[10px] text-[#007aff] font-semibold">
+                      Parent local time ({apptCity}, {apptTimeZone})
+                      {coordTimeLabel ? ` • ${coordTimeLabel}` : ''}
+                    </Text>
+                    {(currentScenario === 'upcoming-appointment' || Boolean(dbAppt || ctxAppt)) && (
+                      <TouchableOpacity
+                        onPress={() => router.push(`/parent/${dad?.id || 'dad'}/prepare`)}
+                        className="bg-[#007aff] px-3.5 py-2 rounded-xl self-start mt-2 active:scale-95"
+                      >
+                        <Text className="text-white text-[10px] font-bold uppercase">
+                          Prepare for appointment
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  <View className="bg-blue-50 px-2 py-0.5 rounded-full">
+                    <Text className="text-[8px] font-bold text-[#007aff] uppercase">Scheduled</Text>
+                  </View>
+                </View>
+              );
+            })()}
 
             {/* Care Task item */}
             <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
@@ -688,22 +977,53 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </Text>
 
           <View className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4">
-            {/* Update 1: Dad Checked In */}
+            {/* Update 1: Parent Checked In */}
             <View className="space-y-3">
               <View className="flex-row justify-between items-start">
                 <View className="flex-row items-center gap-2">
                   <View className="w-1.5 h-1.5 rounded-full bg-[#007aff] shrink-0" />
-                  <Text className="text-xs font-bold text-neutral-850">Dad checked in</Text>
+                  <Text className="text-xs font-bold text-neutral-850">
+                    {primaryParentFirstName} checked in
+                  </Text>
                 </View>
                 <Text className="text-[10px] text-neutral-400 font-bold uppercase">
-                  {formatTimeForCoordinator(new Date(Date.now() - 3600000).toISOString())}
+                  {homeCheckins[0]?.recorded_at
+                    ? formatTimeForCoordinator(
+                        homeCheckins[0].recorded_at,
+                        primaryParentFirstName,
+                        dad?.city || 'Chennai',
+                        coordinatorTz
+                      )
+                    : 'No check-in yet'}
                 </Text>
               </View>
 
-              <View className="bg-neutral-50 p-3 rounded-xl border border-neutral-100">
+              <View className="bg-neutral-50 p-3 rounded-xl border border-neutral-100 space-y-1">
                 <Text className="text-xs text-neutral-700">
-                  Feeling: <Text className="font-bold text-[#34c759]">{feelingText}</Text>
+                  Feeling:{' '}
+                  <Text className="font-bold text-[#34c759]">
+                    {homeCheckins[0]?.feeling === 'okay'
+                      ? 'Okay'
+                      : homeCheckins[0]?.feeling === 'not_well'
+                        ? 'Not well'
+                        : homeCheckins[0]?.feeling === 'good'
+                          ? 'Good'
+                          : feelingText}
+                  </Text>
                 </Text>
+                {homeCheckins[0]?.recorded_at && coordinatorTz !== parentTz ? (
+                  <Text className="text-[10px] text-[#007aff] font-semibold">
+                    Parent local time:{' '}
+                    {formatTimeForParent(homeCheckins[0].recorded_at, parentTz)}{' '}
+                    {getTimezoneAbbreviation(new Date(homeCheckins[0].recorded_at), parentTz)} (
+                    {parentTz})
+                  </Text>
+                ) : null}
+                {homeCheckins[0]?.note ? (
+                  <Text className="text-xs text-neutral-500">
+                    Context: {homeCheckins[0].note}
+                  </Text>
+                ) : null}
               </View>
 
               <View className="flex-row gap-2.5 pt-0.5">
@@ -711,14 +1031,18 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   onPress={onOpenCheckIn}
                   className="flex-1 bg-[#eff6ff] py-2 rounded-xl items-center justify-center active:scale-95"
                 >
-                  <Text className="text-[10px] font-bold text-[#007aff] uppercase">Call Dad</Text>
+                  <Text className="text-[10px] font-bold text-[#007aff] uppercase">
+                    Call {primaryParentFirstName}
+                  </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={() => router.push('/ask')}
                   className="flex-1 bg-[#eff6ff] py-2 rounded-xl items-center justify-center active:scale-95"
                 >
-                  <Text className="text-[10px] font-bold text-[#007aff] uppercase">Message</Text>
+                  <Text className="text-[10px] font-bold text-[#007aff] uppercase">
+                    Message {primaryParentFirstName}
+                  </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity

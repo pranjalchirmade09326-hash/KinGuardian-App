@@ -22,8 +22,8 @@ services:
 
   backend:
     build:
-      context: ./server
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: server/Dockerfile
     container_name: kinguardian-backend
     restart: unless-stopped
     depends_on:
@@ -35,6 +35,7 @@ services:
       DATABASE_URL: postgresql://kinguardian:kinguardian_secret_pw@postgres:5432/kinguardian_db
       CORS_ORIGIN: "*"
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
     ports:
       - "4000:4000"
     healthcheck:

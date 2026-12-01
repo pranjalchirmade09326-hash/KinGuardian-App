@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { View, Text, TouchableOpacity, Modal } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { X, Heart, MessageSquare } from 'lucide-react-native';
 import { Person } from '../types';
 import { AppContext } from '../store/AppContext';
@@ -29,10 +29,11 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
     'Confirming that evening medicines are taken.'
   ];
 
+  if (!isOpen) return null;
+
   return (
-    <Modal visible={isOpen} animationType="slide" transparent={true} onRequestClose={onClose}>
-      <View className="flex-1 bg-black/50 justify-end">
-        <View className="bg-white rounded-t-[28px] p-6 pt-3 space-y-4 shadow-xl">
+    <View className="absolute inset-0 z-50 bg-black/50 justify-end">
+      <View className="bg-white rounded-t-[28px] p-6 pt-3 space-y-4 shadow-xl">
           {/* iOS Grabber Handle */}
           <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
 
@@ -70,8 +71,7 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
               </TouchableOpacity>
             ))}
           </View>
-        </View>
       </View>
-    </Modal>
+    </View>
   );
 };

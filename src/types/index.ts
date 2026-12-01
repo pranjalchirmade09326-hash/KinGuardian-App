@@ -11,6 +11,7 @@ export * from './document';
 export * from './notification';
 export * from './ai';
 export * from './care';
+export * from './medical';
 
 // Compatibility aliases
 export type Person = FamilyMember;

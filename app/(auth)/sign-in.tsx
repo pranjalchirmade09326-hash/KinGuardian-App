@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Heart, ArrowLeft, Eye, EyeOff, AlertCircle, Compass } from 'lucide-react-native';
+import { ArrowLeft, Eye, EyeOff, AlertCircle } from 'lucide-react-native';
+import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
 import { useAuth } from '../../src/hooks/useAuth';
 import { signInSchema } from '../../src/utils/validation';
 
@@ -21,7 +22,7 @@ export default function SignInScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
   const isSmallMobile = width < 380;
-  const { signIn, quickSignIn, error: authError, clearError } = useAuth();
+  const { signIn, error: authError, clearError } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -49,20 +50,6 @@ export default function SignInScreen() {
       } else {
         router.replace('/(coordinator)');
       }
-    }
-  };
-
-  const handleDemoSignIn = async (role: 'coordinator' | 'parent') => {
-    setValidationError(null);
-    clearError();
-    setIsSubmitting(true);
-    await quickSignIn(role);
-    setIsSubmitting(false);
-
-    if (role === 'coordinator') {
-      router.replace('/(coordinator)');
-    } else {
-      router.replace('/(parent)');
     }
   };
 
@@ -126,9 +113,7 @@ export default function SignInScreen() {
             <View className="w-7" />
           )}
           <View className="flex-row items-center gap-2">
-            <View className="w-7 h-7 rounded-lg bg-[#007aff] items-center justify-center">
-              <Heart size={16} color="#ffffff" />
-            </View>
+            <KinGuardianLogo size={28} borderRadius={8} />
             <Text className="text-base font-extrabold text-neutral-900">KinGuardian</Text>
           </View>
           <View className="w-7" />
@@ -211,6 +196,12 @@ export default function SignInScreen() {
                 )}
               </TouchableOpacity>
             </View>
+            <TouchableOpacity
+              onPress={() => router.push('/(auth)/forgot-password')}
+              className="self-end mt-2"
+            >
+              <Text className="text-[11px] font-semibold text-[#007aff]">Forgot password?</Text>
+            </TouchableOpacity>
           </View>
 
           <TouchableOpacity
@@ -224,69 +215,6 @@ export default function SignInScreen() {
             ) : (
               <Text className="text-sm font-bold text-white">Sign In</Text>
             )}
-          </TouchableOpacity>
-        </View>
-
-        {/* 1-Click Demo Login Panel */}
-        <View className="mt-8 p-4 bg-neutral-50 rounded-2xl border border-neutral-100 space-y-3">
-          <Text className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider text-center">
-            Quick 1-Click Demo Logins
-          </Text>
-          <View className="space-y-2">
-            <TouchableOpacity
-              onPress={() => handleDemoSignIn('coordinator')}
-              className="p-3 bg-white border border-neutral-200 rounded-xl flex-row items-center justify-between active:bg-blue-50"
-            >
-              <View>
-                <Text className="text-xs font-bold text-neutral-900">Anjali Sharma (London)</Text>
-                <Text className="text-[10px] text-neutral-400">
-                  Coordinator · anjali@kinguardian.com
-                </Text>
-              </View>
-              <Text className="text-xs font-bold text-[#007aff]">Sign In &rarr;</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => handleDemoSignIn('parent')}
-              className="p-3 bg-white border border-neutral-200 rounded-xl flex-row items-center justify-between active:bg-orange-50"
-            >
-              <View>
-                <Text className="text-xs font-bold text-neutral-900">Ramesh Sharma (Chennai)</Text>
-                <Text className="text-[10px] text-neutral-400">
-                  Father · ramesh@kinguardian.com
-                </Text>
-              </View>
-              <Text className="text-xs font-bold text-[#ff9500]">Sign In &rarr;</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Other Options / Interactive Onboarding Walkthrough */}
-        <View className="mt-6 p-4 bg-blue-50/70 rounded-2xl border border-blue-200/80">
-          <Text className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider text-center">
-            Other Options
-          </Text>
-          <TouchableOpacity
-            onPress={() => router.push('/(auth)/welcome')}
-            activeOpacity={0.85}
-            className="mt-3 p-3.5 bg-white border border-blue-200 rounded-xl flex-row items-center justify-between shadow-xs active:bg-blue-50"
-          >
-            <View className="flex-row items-center gap-3">
-              <View className="w-10 h-10 rounded-xl bg-blue-100 items-center justify-center">
-                <Compass size={20} color="#007aff" />
-              </View>
-              <View>
-                <Text className="text-xs font-bold text-neutral-900">
-                  Interactive Setup Walkthrough
-                </Text>
-                <Text className="text-[10px] text-neutral-500">
-                  Step-by-step onboarding (Next ➔ Next ➔ Connected)
-                </Text>
-              </View>
-            </View>
-            <View className="bg-blue-50 px-2.5 py-1 rounded-md">
-              <Text className="text-xs font-bold text-[#007aff]">Start &rarr;</Text>
-            </View>
           </TouchableOpacity>
         </View>
 

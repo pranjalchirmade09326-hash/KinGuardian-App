@@ -4,6 +4,7 @@ import { RefreshCw, Clock, Radio, Heart } from 'lucide-react-native';
 import { SyncLog } from '../types';
 import { CARE_NETWORK_TEAM } from '../data/mockData';
 import { AppContext } from '../store/AppContext';
+import { getTimezoneAbbreviation } from '../utils/timezone';
 
 interface SyncDashboardProps {
   syncLogs: SyncLog[];
@@ -19,6 +20,8 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
   const context = useContext(AppContext);
   const [londonTime, setLondonTime] = useState('');
   const [chennaiTime, setChennaiTime] = useState('');
+  const [londonTzLabel, setLondonTzLabel] = useState('GMT');
+  const [chennaiTzLabel, setChennaiTzLabel] = useState('IST');
 
   useEffect(() => {
     const updateClocks = () => {
@@ -31,6 +34,7 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
         hour12: true
       });
       setLondonTime(lTimeStr);
+      setLondonTzLabel(getTimezoneAbbreviation(now, 'Europe/London') || 'GMT');
 
       const cTimeStr = now.toLocaleTimeString('en-US', {
         timeZone: 'Asia/Kolkata',
@@ -39,6 +43,7 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
         hour12: true
       });
       setChennaiTime(cTimeStr);
+      setChennaiTzLabel(getTimezoneAbbreviation(now, 'Asia/Kolkata') || 'IST');
     };
 
     updateClocks();
@@ -81,7 +86,9 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
               <View className="w-8 h-8 rounded-full bg-blue-50 items-center justify-center mb-2">
                 <Clock size={16} color="#007aff" />
               </View>
-              <Text className="text-[9px] font-bold text-neutral-400 uppercase">London (BST)</Text>
+              <Text className="text-[9px] font-bold text-neutral-400 uppercase">
+                London ({londonTzLabel})
+              </Text>
               <Text className="text-base font-bold text-neutral-800 mt-0.5">
                 {londonTime || '--:-- --'}
               </Text>
@@ -94,7 +101,9 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
               <View className="w-8 h-8 rounded-full bg-emerald-50 items-center justify-center mb-2">
                 <Clock size={16} color="#34c759" />
               </View>
-              <Text className="text-[9px] font-bold text-neutral-400 uppercase">Chennai (IST)</Text>
+              <Text className="text-[9px] font-bold text-neutral-400 uppercase">
+                Chennai ({chennaiTzLabel})
+              </Text>
               <Text className="text-base font-bold text-neutral-800 mt-0.5">
                 {chennaiTime || '--:-- --'}
               </Text>
@@ -126,7 +135,7 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
                 <View>
                   <Text className="text-xs font-bold text-neutral-800">Dexcom G7 CGM</Text>
                   <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
-                    Lakshmi (Mom) • Bluetooth stream
+                    {context?.secondaryParentName || 'Mom'} • Bluetooth stream
                   </Text>
                 </View>
               </View>
@@ -146,7 +155,7 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
                 <View>
                   <Text className="text-xs font-bold text-neutral-800">Omron Blood Pressure</Text>
                   <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
-                    Ramesh (Dad) • Smart Hub sync
+                    {context?.primaryParentName || 'Parent'} • Smart Hub sync
                   </Text>
                 </View>
               </View>

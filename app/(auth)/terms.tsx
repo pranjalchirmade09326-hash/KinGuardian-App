@@ -1,9 +1,37 @@
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Heart, ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft } from 'lucide-react-native';
+import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
 
 export default function TermsScreen() {
   const router = useRouter();
+
+  const sections = [
+    {
+      title: '1. Medical & Non-Diagnostic Disclaimer',
+      body: 'KinGuardian is an informational family care coordination and remote wellness monitoring platform. It is NOT a medical device, does not establish a doctor-patient relationship, and does not provide medical diagnoses, prescriptions, or clinical treatment. AI-generated explanations and trend summaries are for informational support only and must never replace consultation with a licensed physician.'
+    },
+    {
+      title: '2. Emergency Services (108 / Local EMS)',
+      body: 'In any life-threatening emergency (such as chest pain, severe shortness of breath, stroke symptoms, or unresponsiveness), immediately call India’s national emergency number (108 / 112) or your local emergency services. KinGuardian’s SOS escalation tools assist with family notifications and preparedness but cannot guarantee ambulance arrival times.'
+    },
+    {
+      title: '3. Parent Consent & Authorized Family Access',
+      body: 'Care coordinators enrolling an aging parent confirm that they have obtained the parent’s informed consent to receive health check-ins, wearable telemetry, and medication logs. Parents maintain independent control over their privacy settings and may opt out of sharing at any time.'
+    },
+    {
+      title: '4. Subscriptions, 14-Day Free Trial & Cancellation',
+      body: 'Paid plans include a 14-day free trial. You may cancel your subscription at any time prior to the renewal date with no cancellation fees. Hardware devices purchased through the Wearable Devices Store are subject to manufacturer warranty and regional shipping terms in India.'
+    },
+    {
+      title: '5. Service Availability & Wearable Sync Limitations',
+      body: 'Real-time health synchronization depends on parent device battery, Bluetooth pairing, Google Health Connect / Apple Health permissions, and mobile network connectivity in India. KinGuardian provides best-effort delivery and offline queueing where supported.'
+    },
+    {
+      title: '6. Acceptable Use & Limitation of Liability',
+      body: 'You agree to provide accurate emergency contact details, keep account credentials confidential, and refrain from uploading unlawful or falsified medical records. To the maximum extent permitted by applicable law, KinGuardian is not liable for indirect or consequential damages arising from network outages, third-party wearable inaccuracies, or delayed clinical care.'
+    }
+  ];
 
   return (
     <View style={{ flex: 1, backgroundColor: '#ffffff', width: '100%' }}>
@@ -25,18 +53,7 @@ export default function TermsScreen() {
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
         >
           <ChevronLeft size={20} color="#007aff" />
-          <View
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              backgroundColor: '#007aff',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <Heart size={18} color="#ffffff" />
-          </View>
+          <KinGuardianLogo size={34} borderRadius={10} />
           <Text style={{ fontSize: 18, fontWeight: '900', color: '#0f172a' }}>KinGuardian</Text>
         </TouchableOpacity>
       </View>
@@ -55,30 +72,36 @@ export default function TermsScreen() {
             Terms of Service
           </Text>
           <Text style={{ fontSize: 13, color: '#94a3b8', marginBottom: 28 }}>
-            Last updated: November 2026
+            Last updated: December 2026
           </Text>
 
           <View style={{ gap: 24 }}>
-            <View>
-              <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 8 }}>
-                1. Non-Diagnostic Decision Support
-              </Text>
-              <Text style={{ fontSize: 14, color: '#475569', lineHeight: 24 }}>
-                KinGuardian is an AI-assisted health coordination and remote care platform designed
-                to support early awareness of abnormal physiological patterns. KinGuardian does not
-                provide official medical diagnoses or emergency medical services. Always consult
-                qualified healthcare professionals in emergency situations.
-              </Text>
-            </View>
+            {sections.map((sec, idx) => (
+              <View key={idx}>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 8 }}>
+                  {sec.title}
+                </Text>
+                <Text style={{ fontSize: 14.5, color: '#475569', lineHeight: 24 }}>
+                  {sec.body}
+                </Text>
+              </View>
+            ))}
 
-            <View>
-              <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 8 }}>
-                2. Service Availability
+            <View
+              style={{
+                marginTop: 12,
+                padding: 18,
+                backgroundColor: '#f8fafc',
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: '#e2e8f0'
+              }}
+            >
+              <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a', marginBottom: 4 }}>
+                Questions About These Terms?
               </Text>
-              <Text style={{ fontSize: 14, color: '#475569', lineHeight: 24 }}>
-                While we strive for 99.9% uptime, internet connectivity issues, cellular network
-                outages in India, or wearable device disconnection may affect real-time sync.
-                KinGuardian provides best-effort alert routing and redundancy.
+              <Text style={{ fontSize: 13, color: '#64748b', lineHeight: 20 }}>
+                Contact: support@kinguardian.com
               </Text>
             </View>
           </View>

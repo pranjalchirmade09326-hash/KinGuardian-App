@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react';
-import { View, Text, TouchableOpacity, Image, ScrollView, Modal, TextInput } from 'react-native';
+import { View, Text, TouchableOpacity, Image, ScrollView, TextInput } from 'react-native';
 import { AppContext } from '../../src/store/AppContext';
 import { BottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
@@ -222,6 +222,27 @@ export default function CoordinatorParentsRoute() {
           );
           })()}
 
+          <TouchableOpacity
+            onPress={() => router.push('/(coordinator)/records')}
+            activeOpacity={0.85}
+            className="bg-white border border-blue-100 rounded-2xl p-4 flex-row items-center justify-between shadow-xs"
+          >
+            <View className="flex-row items-center gap-3 flex-1 pr-2">
+              <View className="w-10 h-10 rounded-xl bg-blue-50 items-center justify-center">
+                <Calendar size={18} color="#007aff" />
+              </View>
+              <View className="flex-1">
+                <Text className="text-xs font-black text-neutral-900">
+                  Parent Medical Records &amp; History
+                </Text>
+                <Text className="text-[10px] text-neutral-500 font-semibold mt-0.5">
+                  Blood group, allergies, chronic conditions &amp; lab records
+                </Text>
+              </View>
+            </View>
+            <ChevronRight size={16} color="#007aff" />
+          </TouchableOpacity>
+
           <View className="h-24" />
         </ScrollView>
 
@@ -239,15 +260,10 @@ export default function CoordinatorParentsRoute() {
           onOpenAskAI={() => context.setAskAIOpen(true)}
         />
 
-        {/* Add Parent Modal */}
-        <Modal
-          visible={addModalOpen}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={() => setAddModalOpen(false)}
-        >
-          <View className="flex-1 justify-center items-center bg-black/60 px-6">
-            <View className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-neutral-100 space-y-4">
+        {/* Add Parent Modal (confined inside mobile DeviceFrame) */}
+        {addModalOpen && (
+          <View className="absolute inset-0 z-50 justify-center items-center bg-black/60 px-4">
+            <View className="w-full bg-white rounded-3xl p-5 shadow-2xl border border-neutral-100 space-y-4 max-h-[88%]">
               <View className="flex-row items-center justify-between">
                 <View className="flex-row items-center gap-2">
                   <UserPlus size={18} color="#007aff" />
@@ -354,7 +370,7 @@ export default function CoordinatorParentsRoute() {
               </View>
             </View>
           </View>
-        </Modal>
+        )}
       </View>
       <SimulatorControls
         onTriggerNotification={context.handleTriggerSimulation}

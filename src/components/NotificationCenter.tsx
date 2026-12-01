@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Modal } from 'react-native';
+import React, { useContext, useState } from 'react';
+import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { Bell, X, Info, ShieldAlert, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { AppNotification, ScreenView } from '../types';
+import { AppContext } from '../store/AppContext';
 
 interface NotificationCenterProps {
   isOpen: boolean;
   onClose: () => void;
   notifications: AppNotification[];
   onMarkRead: (id: string) => void;
+  onDismiss?: (id: string) => void;
   onNavigateScreen: (screen: ScreenView, data?: any) => void;
   onClearAll: () => void;
 }
@@ -17,9 +19,12 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onClose,
   notifications,
   onMarkRead,
+  onDismiss,
   onNavigateScreen,
   onClearAll
 }) => {
+  const context = useContext(AppContext);
+  const primaryParentName = context?.primaryParentName || 'Parent';
   const [expandedGroup, setExpandedGroup] = useState<boolean>(false);
 
   const getIcon = (type: AppNotification['type']) => {
@@ -60,10 +65,25 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
     dadNotifs.forEach((n) => onMarkRead(n.id));
   };
 
+  if (!isOpen) return null;
+
   return (
-    <Modal visible={isOpen} animationType="slide" transparent={true} onRequestClose={onClose}>
-      <View className="flex-1 bg-black/50 justify-end">
-        <View className="bg-white rounded-t-[32px] max-h-[80%] p-6 space-y-4 shadow-2xl">
+    <View
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 50,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'flex-end'
+      }}
+    >
+      <View
+        style={{ maxHeight: '85%', width: '100%' }}
+        className="bg-white rounded-t-[28px] p-4 sm:p-5 space-y-3 shadow-2xl overflow-hidden"
+      >
           {/* Header */}
           <View className="flex-row justify-between items-center pb-2 border-b border-slate-100">
             <View className="flex-row items-center gap-2">
@@ -107,7 +127,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                       <View className="flex-1 space-y-1">
                         <View className="flex-row justify-between items-center">
                           <Text className="text-xs font-black text-slate-900">
-                            {dadNotifs.length} updates about Dad
+                            {dadNotifs.length} updates about {primaryParentName}
                           </Text>
                           <Text className="text-[9px] font-bold text-slate-400">
                             {dadNotifs[0]?.time || 'Just now'}
@@ -173,11 +193,23 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                               <Text className="text-[10px] leading-snug text-slate-600">
                                 {n.message}
                               </Text>
-                              {n.actionText && (
-                                <Text className="text-[9px] font-black text-[#4338ca] mt-1">
-                                  {n.actionText} &rarr;
-                                </Text>
-                              )}
+                              <View className="flex-row items-center justify-between mt-1">
+                                {n.actionText ? (
+                                  <Text className="text-[9px] font-black text-[#4338ca]">
+                                    {n.actionText} &rarr;
+                                  </Text>
+                                ) : (
+                                  <View />
+                                )}
+                                {onDismiss && (
+                                  <TouchableOpacity
+                                    onPress={() => onDismiss(n.id)}
+                                    className="px-2 py-0.5 rounded-md bg-slate-100"
+                                  >
+                                    <Text className="text-[9px] font-bold text-slate-500">Dismiss</Text>
+                                  </TouchableOpacity>
+                                )}
+                              </View>
                             </View>
                           </TouchableOpacity>
                         ))}
@@ -225,11 +257,23 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                           <Text className="text-[9px] font-bold text-slate-400">{n.time}</Text>
                         </View>
                         <Text className="text-[11px] leading-snug text-slate-600">{n.message}</Text>
-                        {n.actionText && (
-                          <Text className="text-[10px] font-black text-[#4338ca] mt-1">
-                            {n.actionText} &rarr;
-                          </Text>
-                        )}
+                        <View className="flex-row items-center justify-between mt-1">
+                          {n.actionText ? (
+                            <Text className="text-[10px] font-black text-[#4338ca]">
+                              {n.actionText} &rarr;
+                            </Text>
+                          ) : (
+                            <View />
+                          )}
+                          {onDismiss && (
+                            <TouchableOpacity
+                              onPress={() => onDismiss(n.id)}
+                              className="px-2 py-0.5 rounded-md bg-slate-100"
+                            >
+                              <Text className="text-[9px] font-bold text-slate-500">Dismiss</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
                       </View>
                     </TouchableOpacity>
                   ))}
@@ -272,19 +316,30 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                         <Text className="text-[9px] font-bold text-slate-400">{n.time}</Text>
                       </View>
                       <Text className="text-[11px] leading-snug text-slate-600">{n.message}</Text>
-                      {n.actionText && (
-                        <Text className="text-[10px] font-black text-[#4338ca] mt-1">
-                          {n.actionText} &rarr;
-                        </Text>
-                      )}
+                      <View className="flex-row items-center justify-between mt-1">
+                        {n.actionText ? (
+                          <Text className="text-[10px] font-black text-[#4338ca]">
+                            {n.actionText} &rarr;
+                          </Text>
+                        ) : (
+                          <View />
+                        )}
+                        {onDismiss && (
+                          <TouchableOpacity
+                            onPress={() => onDismiss(n.id)}
+                            className="px-2 py-0.5 rounded-md bg-slate-100"
+                          >
+                            <Text className="text-[9px] font-bold text-slate-500">Dismiss</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
                     </View>
                   </TouchableOpacity>
                 ))}
               </View>
             )}
           </ScrollView>
-        </View>
       </View>
-    </Modal>
+    </View>
   );
 };

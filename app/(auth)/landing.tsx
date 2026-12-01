@@ -1,9 +1,16 @@
 import { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, useWindowDimensions } from 'react-native';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  Image,
+  useWindowDimensions
+} from 'react-native';
 import { useRouter } from 'expo-router';
+import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
 import Svg, { Path, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import {
-  Heart,
   Sparkles,
   ArrowRight,
   Star,
@@ -20,7 +27,9 @@ import {
   CheckCircle2,
   FileText,
   Check,
-  Stethoscope
+  Stethoscope,
+  Menu,
+  X
 } from 'lucide-react-native';
 import { useTheme } from '../../src/hooks/useTheme';
 import { WearableStoreSection } from '../../src/components/WearableStoreSection';
@@ -37,51 +46,85 @@ export default function LandingScreen() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [activeTab, setActiveTab] = useState<'telemetry' | 'whatsapp' | 'sos' | 'doctor'>('telemetry');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const openSampleSummaryPdf = () => {
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const sampleHtml = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>KinGuardian Sample Doctor Summary</title>
+<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:740px;margin:36px auto;padding:24px;color:#0f172a;line-height:1.6}
+.badge{display:inline-block;background:#eff6ff;color:#007aff;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.card{border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-top:16px}
+h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;color:#64748b;letter-spacing:.05em}</style></head>
+<body>
+<span class="badge">HL7 FHIR R4 • KinGuardian Clinical Handout</span>
+<h1>Doctor Summary — Ramesh Sharma (Father, 68y)</h1>
+<p>Chennai, India • Apollo Cardiology Clinic • Coordinator: Anjali Sharma (London, UK)</p>
+<div class="card"><h2>Recent Vitals (30-Day Telemetry)</h2><p><strong>Blood Pressure:</strong> 138/88 mmHg (7-day avg: 134/84 mmHg)<br/><strong>Resting Heart Rate:</strong> 72 bpm • <strong>Fasting Glucose:</strong> 98 mg/dL<br/><strong>Activity Trend:</strong> Midday steps 3,840/day (-18% during 38°C afternoon heat)</p></div>
+<div class="card"><h2>Current Medications</h2><ul><li>Amlodipine 5mg — Daily Morning (98% adherence)</li><li>Atorvastatin 20mg — Daily Evening (94% adherence)</li></ul></div>
+<div class="card"><h2>Questions for Physician</h2><ol><li>Should afternoon hydration or diuretic timing be adjusted on days above 38°C?</li><li>Does the mild evening BP elevation warrant keeping current Amlodipine 5mg dose?</li></ol></div>
+</body></html>`;
+      const blob = new Blob([sampleHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'KinGuardian-Sample-Doctor-Summary.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+    router.push({
+      pathname: '/(auth)/sign-up',
+      params: { selectedPlan: 'Family Shield' }
+    });
+  };
 
   const stats = [
     {
       icon: Users,
-      value: '5,000+',
-      label: 'NRI Families Protected',
-      sublabel: 'USA • UK • Canada • UAE • Singapore',
+      value: '24/7',
+      label: 'Cross-Border Family Sync',
+      sublabel: 'USA • UK • Canada • UAE • Singapore ↔ India',
       accent: '#007aff',
       bg: isDark ? 'rgba(0, 122, 255, 0.15)' : '#eff6ff'
     },
     {
       icon: Zap,
-      value: '< 60s',
-      label: 'Emergency SOS Response',
-      sublabel: 'Ambulance dispatch + family call tree',
+      value: '108 + Family',
+      label: 'Instant SOS Escalation',
+      sublabel: 'Local emergency routing + family call tree',
       accent: '#dc2626',
       bg: isDark ? 'rgba(220, 38, 38, 0.15)' : '#fef2f2'
     },
     {
       icon: ShieldCheck,
-      value: '99.98%',
-      label: 'Telemetry Reliability',
-      sublabel: 'Continuous background wearable sync',
+      value: 'AES-256',
+      label: 'Encrypted Health Vault',
+      sublabel: 'HL7 FHIR R4 clinical data standards',
       accent: '#16a34a',
       bg: isDark ? 'rgba(22, 163, 74, 0.15)' : '#f0fdf4'
     },
     {
       icon: Star,
-      value: '4.9 / 5',
-      label: 'Cardiologist & Family Rating',
-      sublabel: 'Reviewed across 1,200+ doctors in India',
+      value: '14-Day',
+      label: 'Free Family Trial',
+      sublabel: 'Zero hardware lock-in • Cancel anytime',
       accent: '#f59e0b',
       bg: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fffbeb'
     }
   ];
 
   const brandLogos = [
-    'GOOGLE',
-    'MICROSOFT',
-    'AMAZON',
-    'META',
-    'APPLE',
-    'SALESFORCE',
-    'NVIDIA',
-    'MCKINSEY'
+    'APPLE HEALTH',
+    'HEALTH CONNECT',
+    'GARMIN',
+    'FITBIT',
+    'OMRON BP',
+    'WHATSAPP',
+    'HL7 FHIR R4',
+    'GEMINI AI'
   ];
 
   const bentoFeatures = [
@@ -102,7 +145,7 @@ export default function LandingScreen() {
       highlight: 'Background polling every 15 minutes'
     },
     {
-      title: 'Gemini 2.5 Clinical AI Triage',
+      title: 'Gemini Clinical AI Triage',
       tag: 'Instant Translation',
       desc: 'Complex biometric trends and lab values are automatically summarized into clear, non-alarmist health explanations for overseas daughters and sons.',
       icon: Sparkles,
@@ -110,12 +153,12 @@ export default function LandingScreen() {
       highlight: 'Detects silent hypertension trends early'
     },
     {
-      title: 'Pan-India 24/7 SOS Escrow',
-      tag: 'Sub-60s Local Dispatch',
-      desc: 'Sudden fall or critical spike triggers automated emergency calls to family while instantly dispatching the nearest private ambulance with GPS coordinates in India.',
+      title: 'Pan-India SOS Escalation',
+      tag: 'Instant Local Routing',
+      desc: 'Sudden fall or critical spike alerts family coordinators worldwide while preparing local emergency 108 & caregiver dispatch details with GPS coordinates in India.',
       icon: Zap,
       accent: '#dc2626',
-      highlight: 'Tied to 1,200+ accredited Indian hospitals'
+      highlight: '108 emergency + local caregiver call tree'
     }
   ];
 
@@ -132,7 +175,7 @@ export default function LandingScreen() {
         'Continuous Wearable Vitals Sync',
         'Daily Morning WhatsApp Digest',
         'Automated Medication Reminders',
-        'Sub-60s Anomaly & SOS Alerts',
+        'Real-Time Anomaly & SOS Alerts',
         'Standard Email & Chat Support'
       ]
     },
@@ -191,7 +234,7 @@ export default function LandingScreen() {
       title: 'Enjoy 24/7 Peace of Mind',
       desc: 'Wake up to verified daily morning telemetry, Gemini AI triage, and automated 24/7 emergency dispatch protection.',
       icon: ShieldCheck,
-      badge: 'Sub-60s Local SOS'
+      badge: 'Instant Local SOS'
     }
   ];
 
@@ -273,21 +316,7 @@ export default function LandingScreen() {
             activeOpacity={0.9}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
           >
-            <View
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 11,
-                backgroundColor: '#007aff',
-                alignItems: 'center',
-                justifyContent: 'center',
-                shadowColor: '#007aff',
-                shadowOpacity: 0.4,
-                shadowRadius: 10
-              }}
-            >
-              <Heart size={20} color="#ffffff" fill="#ffffff" />
-            </View>
+            <KinGuardianLogo size={38} borderRadius={11} />
             <View>
               <Text
                 style={{
@@ -365,26 +394,28 @@ export default function LandingScreen() {
               {isDark ? <Sun size={17} color="#fbbf24" /> : <Moon size={17} color="#64748b" />}
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => router.push('/(auth)/sign-in')}
-              activeOpacity={0.8}
-              style={{
-                paddingHorizontal: 16,
-                paddingVertical: 8.5,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: colors.border,
-                backgroundColor: isDark ? colors.card : '#ffffff'
-              }}
-            >
-              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>Sign In</Text>
-            </TouchableOpacity>
+            {!isMobile && (
+              <TouchableOpacity
+                onPress={() => router.push('/(auth)/sign-in')}
+                activeOpacity={0.8}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 8.5,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: isDark ? colors.card : '#ffffff'
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>Sign In</Text>
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               onPress={() => router.push('/(auth)/sign-up')}
               activeOpacity={0.88}
               style={{
-                paddingHorizontal: 18,
+                paddingHorizontal: isMobile ? 12 : 18,
                 paddingVertical: 9,
                 borderRadius: 10,
                 backgroundColor: '#007aff',
@@ -393,12 +424,119 @@ export default function LandingScreen() {
                 shadowRadius: 8
               }}
             >
-              <Text style={{ fontSize: 13, fontWeight: '800', color: '#ffffff' }}>
-                Start Free Trial
+              <Text style={{ fontSize: isMobile ? 12 : 13, fontWeight: '800', color: '#ffffff' }}>
+                {isMobile ? 'Free Trial' : 'Start Free Trial'}
               </Text>
             </TouchableOpacity>
+
+            {isMobile && (
+              <TouchableOpacity
+                onPress={() => setMobileMenuOpen((prev) => !prev)}
+                activeOpacity={0.8}
+                accessibilityLabel="Toggle Navigation Menu"
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: isDark ? colors.card : colors.cardSecondary,
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                {mobileMenuOpen ? (
+                  <X size={19} color={colors.text} />
+                ) : (
+                  <Menu size={19} color={colors.text} />
+                )}
+              </TouchableOpacity>
+            )}
           </View>
         </View>
+
+        {/* Mobile Navigation Drawer */}
+        {isMobile && mobileMenuOpen && (
+          <View
+            style={{
+              width: '100%',
+              backgroundColor: isDark ? '#0b1220' : '#ffffff',
+              borderTopWidth: 1,
+              borderTopColor: colors.borderSubtle,
+              paddingHorizontal: 16,
+              paddingVertical: 14,
+              gap: 6
+            }}
+          >
+            {[
+              { label: 'Capabilities', route: '/(auth)/features' },
+              { label: 'Wearables Store', route: '/(auth)/devices' },
+              { label: 'Pricing', route: '/(auth)/pricing' },
+              { label: 'Security', route: '/(auth)/security' },
+              { label: 'About Us', route: '/(auth)/about' }
+            ].map((navItem) => (
+              <TouchableOpacity
+                key={navItem.route}
+                onPress={() => {
+                  setMobileMenuOpen(false);
+                  router.push(navItem.route as any);
+                }}
+                activeOpacity={0.75}
+                style={{
+                  paddingVertical: 12,
+                  paddingHorizontal: 12,
+                  borderRadius: 10,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc'
+                }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>
+                  {navItem.label}
+                </Text>
+                <ArrowRight size={15} color="#007aff" />
+              </TouchableOpacity>
+            ))}
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setMobileMenuOpen(false);
+                  router.push('/(auth)/sign-in');
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 12,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  alignItems: 'center',
+                  backgroundColor: isDark ? colors.card : '#ffffff'
+                }}
+              >
+                <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>Sign In</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setMobileMenuOpen(false);
+                  router.push('/(auth)/sign-up');
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 12,
+                  borderRadius: 10,
+                  backgroundColor: '#007aff',
+                  alignItems: 'center'
+                }}
+              >
+                <Text style={{ fontSize: 14, fontWeight: '800', color: '#ffffff' }}>
+                  Start Free Trial
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
       </View>
 
       {/* Main Content Area */}
@@ -501,8 +639,8 @@ export default function LandingScreen() {
                 maxWidth: 820
               }}
             >
-              Continuous wearable telemetry, automated morning WhatsApp check-ins, and sub-60s
-              emergency ambulance routing. No app for parents to learn. Pure peace of mind for you.
+              Continuous wearable telemetry, automated morning WhatsApp check-ins, and instant
+              emergency SOS escalation. No app for parents to learn. Pure peace of mind for you.
             </Text>
 
             {/* Dual Action Buttons */}
@@ -928,7 +1066,7 @@ export default function LandingScreen() {
                         </View>
                         <View>
                           <Text style={{ fontSize: 16, fontWeight: '800', color: '#b91c1c' }}>
-                            Sub-60s Automated Emergency Protocol (Standby)
+                            Automated Emergency Escalation Protocol (Standby)
                           </Text>
                           <Text style={{ fontSize: 12, color: colors.textSecondary }}>
                             Multi-channel escalation: Overseas Family + Local Indian Contacts + Nearest Private Ambulance
@@ -991,7 +1129,7 @@ export default function LandingScreen() {
                         </View>
                       </View>
                       <TouchableOpacity
-                        onPress={() => router.push('/(auth)/welcome')}
+                        onPress={openSampleSummaryPdf}
                         activeOpacity={0.8}
                         style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8, backgroundColor: '#007aff' }}
                       >
@@ -1433,28 +1571,6 @@ export default function LandingScreen() {
                   </View>
                 );
               })}
-            </View>
-
-            <View style={{ marginTop: 36, alignItems: 'center' }}>
-              <TouchableOpacity
-                onPress={() => router.push('/(auth)/welcome')}
-                activeOpacity={0.85}
-                style={{
-                  paddingVertical: 14,
-                  paddingHorizontal: 28,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: '#007aff',
-                  backgroundColor: isDark ? 'rgba(0, 122, 255, 0.12)' : '#eff6ff',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 8
-                }}
-              >
-                <Text style={{ fontSize: 14, fontWeight: '700', color: '#007aff' }}>
-                  Launch Interactive Setup Walkthrough &rarr;
-                </Text>
-              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -2113,19 +2229,7 @@ export default function LandingScreen() {
               shadowRadius: 24
             }}
           >
-            <View
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: 14,
-                backgroundColor: 'rgba(255, 255, 255, 0.2)',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 16
-              }}
-            >
-              <Heart size={24} color="#ffffff" fill="#ffffff" />
-            </View>
+            <KinGuardianLogo size={48} borderRadius={14} style={{ marginBottom: 16 }} />
             <Text
               style={{
                 fontSize: isMobile ? 26 : 36,
@@ -2201,21 +2305,7 @@ export default function LandingScreen() {
             >
               <View style={{ width: isMobile ? '100%' : '32%', minWidth: isMobile ? '100%' : 260 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <View
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 10,
-                      backgroundColor: '#007aff',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      shadowColor: '#007aff',
-                      shadowOpacity: 0.35,
-                      shadowRadius: 8
-                    }}
-                  >
-                    <Heart size={18} color="#ffffff" fill="#ffffff" />
-                  </View>
+                  <KinGuardianLogo size={36} borderRadius={10} />
                   <Text style={{ fontSize: 20, fontWeight: '900', color: colors.text, letterSpacing: -0.5 }}>
                     KinGuardian
                   </Text>

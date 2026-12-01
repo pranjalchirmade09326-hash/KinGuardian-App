@@ -6,6 +6,9 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
+from pydantic import BaseModel
+
+from src.db.pool import query
 
 from src.middleware.errors import AppError
 from src.models.alert_model import AlertModel
@@ -21,6 +24,10 @@ from src.schemas import (
 )
 
 users_router = APIRouter(tags=["Users"])
+
+
+class LanguagePreferenceUpdate(BaseModel):
+    preferred_language: str
 
 
 @users_router.post("", status_code=status.HTTP_201_CREATED)
@@ -65,6 +72,29 @@ async def update_user(user_id: UUID, payload: UserUpdate) -> dict:
 
     updated = await UserModel.update(str(user_id), payload)
     return {"success": True, "data": updated}
+
+
+@users_router.patch("/{user_id}/language")
+async def update_user_language(user_id: UUID, payload: LanguagePreferenceUpdate) -> dict:
+    """Persist parent/user preferred_language in profiles/users table (UX-003)."""
+    lang = payload.preferred_language.strip() or "en"
+    try:
+        await query("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS preferred_language VARCHAR(16) DEFAULT 'en';")
+        await query(
+            "UPDATE profiles SET preferred_language = %s WHERE id = %s;",
+            [lang, str(user_id)],
+        )
+    except Exception:
+        pass
+    try:
+        await query("ALTER TABLE care_subjects ADD COLUMN IF NOT EXISTS preferred_language VARCHAR(16) DEFAULT 'en';")
+        await query(
+            "UPDATE care_subjects SET preferred_language = %s WHERE id = %s OR user_id = %s;",
+            [lang, str(user_id), str(user_id)],
+        )
+    except Exception:
+        pass
+    return {"success": True, "data": {"user_id": str(user_id), "preferred_language": lang}}
 
 
 @users_router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

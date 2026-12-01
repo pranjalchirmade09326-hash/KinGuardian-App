@@ -11,6 +11,7 @@ export default function AuthLayout() {
       <Stack.Screen name="landing" />
       <Stack.Screen name="sign-in" />
       <Stack.Screen name="sign-up" />
+      <Stack.Screen name="forgot-password" />
       <Stack.Screen name="features" />
       <Stack.Screen name="devices" />
       <Stack.Screen name="pricing" />

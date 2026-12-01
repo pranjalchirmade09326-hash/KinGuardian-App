@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { AppContext } from './AppContext';
 import { AuthContext } from './AuthContext';
+import { buildParentLocalAppointmentIso, getTimezoneForLocation } from '../utils/timezone';
 import {
   ActiveTab,
   ScreenView,
@@ -25,11 +26,16 @@ import {
   EmergencyContactUpdate,
   AlertIncident,
   AlertCreateInput,
-  ListAlertsQuery
+  ListAlertsQuery,
+  MedicalProfile,
+  MedicalRecordInput,
+  MEDICAL_RECORD_CATEGORY,
+  createEmptyMedicalProfile
 } from '../types';
 import { apiClient } from '../services/api-client/client';
 import { CONFIG } from '../constants/config';
 import { ANJALI_USER_ID, RAMESH_USER_ID } from './AuthProvider';
+import { validateBloodPressure, validateGlucose } from '../utils/vitalsValidation';
 import {
   INITIAL_PEOPLE,
   INITIAL_OBSERVATIONS,
@@ -265,6 +271,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Data States (default empty; demo data is hydrated only for demo accounts)
   const [people, setPeople] = useState<Person[]>([]);
+  const [activeFamilyId, setActiveFamilyId] = useState<string | null>(null);
+  const [userFamilies, setUserFamilies] = useState<Array<{ id: string; name: string }>>([]);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const primaryParent =
     people.find((p) => p.relationship?.toLowerCase().includes('father') || p.id === 'dad') ||
@@ -333,7 +341,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       senderAvatar:
         'https://lh3.googleusercontent.com/aida-public/AB6AXuBjb58pDYmLPOvRb2C93qIwVmN3Z3qZ__ljM1T9ZSdVoVI9ovH8x3UkvVX2km1jcc-lJDB8XKVXGhKX0bZL8qDi2s9jgC8eOKs1TubpaykQObp6xTg11e7t9fDFBiO9G_knt_Iu91RQ6oYuQGrd_EwUBKvQprl0XXO1mrgZ2LripRVXQ9ztlZOQr21ScUbgnP5iva9lVWOYFTQ4E6180FpDmnFn1lhIDcG8awhKsT88RjoTEgkPxtmV',
       text: `Hey everyone, KinGuardian noticed Dad's steps are down 35% over the past 5 days in Chennai and evening BP spiked to 138/88 mmHg. Suresh, has Dad been taking his afternoon walks on the veranda?`,
-      timestamp: '3:15 PM IST (9:45 AM BST)'
+      timestamp: '3:15 PM IST (9:45 AM UK time)'
     },
     {
       id: '2',
@@ -342,7 +350,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       senderAvatar:
         'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=256',
       text: `Hello ${coordinatorName.split(' ')[0]}! Yes, Chennai weather is very hot (39°C) this week. I advised ${primaryParentName} sir to stay indoors in the AC and do light walking inside instead. I will check his hydration and log a manual BP reading this evening.`,
-      timestamp: '3:22 PM IST (9:52 AM BST)'
+      timestamp: '3:22 PM IST (9:52 AM UK time)'
     },
     {
       id: '3',
@@ -351,7 +359,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       senderAvatar:
         'https://lh3.googleusercontent.com/aida-public/AB6AXuALvS8om7n8gN1nN9dwPrBv-8lUIiusfbDJ_24xukhktin6SS4Fum03pBDjOv6QZq7FG1zrXkOAvuYXPyd3bNWRiExOfo8jITls7X2v_F_ae2gOUZWhU50WGJItnoRtI9opmF1QBZU6bzSEV02qftPpb92imjH5svG7X7JsNrBwsRS4KyeFQ20zUd6kbGNULu6DnWuaKXcPSFfVBT19aNcq-tWb94VlGR9d-nSgRSdV7ns615jW5_9B',
       text: `I am feeling quite fine, ${coordinatorName.split(' ')[0]}! Staying indoors and drinking buttermilk Suresh made. Just took my morning Amlodipine.`,
-      timestamp: '3:30 PM IST (10:00 AM BST)'
+      timestamp: '3:30 PM IST (10:00 AM UK time)'
     }
   ]);
 
@@ -394,12 +402,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const loadState = async () => {
       try {
         if (!user) {
+          setActiveFamilyId(null);
+          setUserFamilies([]);
+          setPeople([]);
+          setCurrentPersonId('');
+          setMedications([]);
+          setNotifications([]);
+          setCareTasks([]);
+          setRecords([]);
+          setEmergencyContacts([]);
+          setActiveAlerts([]);
           setLoadedUserId(null);
           return;
         }
 
         if (!isDemoAccount) {
-          // Real / newly created user account: strictly isolate from demo data
+          // Real / newly created user account: strictly isolate from demo data and previous sessions
+          setActiveFamilyId(null);
+          setUserFamilies([]);
           const DEMO_PERSON_IDS = new Set(['dad', 'mom', 'anjali', 'rahul', 'priya']);
           const prefix = `@kinguardian_${user.id}_`;
           const [
@@ -409,7 +429,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             storedTasks,
             storedRecords,
             storedContacts,
-            storedAlerts
+            storedAlerts,
+            storedFamilyId
           ] = await Promise.all([
             AsyncStorage.getItem(`${prefix}people`),
             AsyncStorage.getItem(`${prefix}medications`),
@@ -417,8 +438,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             AsyncStorage.getItem(`${prefix}tasks`),
             AsyncStorage.getItem(`${prefix}records`),
             AsyncStorage.getItem(`${prefix}contacts`),
-            AsyncStorage.getItem(`${prefix}alerts`)
+            AsyncStorage.getItem(`${prefix}alerts`),
+            AsyncStorage.getItem(`${prefix}family_id`)
           ]);
+          if (storedFamilyId) {
+            setActiveFamilyId(storedFamilyId);
+          }
 
           if (cancelled) return;
 
@@ -458,9 +483,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }));
           setEmergencyContacts(cleanContacts);
           setActiveAlerts(storedAlerts ? JSON.parse(storedAlerts) : []);
+          setDocuments([]);
+          setSyncLogs([]);
+          setAppointments([]);
+          setObservations({});
+          setBpHistory([]);
+          setGlucoseHistory([]);
           setAiInsights([]);
           setChatMessages([]);
           setCurrentBP('120/80 mmHg');
+          setCurrentGlucose('95');
           setCurrentScenario('normal');
           setLoadedUserId(user.id);
           return;
@@ -915,6 +947,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     diastolic: number;
     note: string;
   }) => {
+    const bpCheck = validateBloodPressure(vital.systolic, vital.diastolic);
+    if (!bpCheck.valid) {
+      showToast(bpCheck.error);
+      return;
+    }
+
     await runWithSyncLoader(async () => {
       const loggedEvent = await healthEventService.logVitalEvent('dad', {
         systolic: vital.systolic,
@@ -948,6 +986,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const handleManualGlucoseLog = async (val: number, note: string) => {
+    const gluCheck = validateGlucose(val);
+    if (!gluCheck.valid) {
+      showToast(gluCheck.error);
+      return;
+    }
+
     await runWithSyncLoader(async () => {
       const loggedEvent = await healthEventService.logVitalEvent('mom', {
         glucose: val,
@@ -970,25 +1014,72 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const handleConfirmMedication = async (id: string, name: string, taken: boolean) => {
     await runWithSyncLoader(async () => {
       await medicationService.markTaken(id, taken ? 'taken' : 'upcoming');
-      setRecords((prev) =>
-        prev.map((rec) => {
-          if (rec.id === id) {
+      const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setRecords((prev) => {
+        const matched = prev.some(
+          (rec) => rec.id === id || (name && rec.title.toLowerCase().includes(name.toLowerCase()))
+        );
+        if (!matched) {
+          return [
+            {
+              id,
+              category: 'medications',
+              personId: currentPersonId || 'dad',
+              title: name,
+              subtitle: 'Daily Evening · 8:00 PM',
+              date: 'Today',
+              status: taken ? `✓ Taken at ${timeLabel}` : 'Active • Scheduled 8:00 PM IST',
+              tag: primaryParentName,
+              icon: 'pill',
+              iconBgColor: 'bg-blue-50',
+              iconColor: 'text-[#007aff]'
+            },
+            ...prev
+          ];
+        }
+        return prev.map((rec) => {
+          if (rec.id === id || (name && rec.title.toLowerCase().includes(name.toLowerCase()))) {
             return {
               ...rec,
-              status: taken ? '✓ Confirmed at 8:05 PM' : 'Active • Scheduled 8:00 PM IST'
+              status: taken ? `✓ Taken at ${timeLabel}` : 'Active • Scheduled 8:00 PM IST'
             };
           }
           return rec;
-        })
-      );
+        });
+      });
+      setMedications((prev) => {
+        const matched = prev.some(
+          (m) => m.id === id || (name && m.name.toLowerCase() === name.toLowerCase())
+        );
+        if (!matched) {
+          return [
+            {
+              id,
+              personId: currentPersonId || 'dad',
+              name,
+              dose: '20 mg',
+              frequency: 'Daily Evening',
+              scheduledTime: '8:00 PM',
+              adherencePercent: 100,
+              status: taken ? 'taken' : 'upcoming'
+            },
+            ...prev
+          ];
+        }
+        return prev.map((m) =>
+          m.id === id || (name && m.name.toLowerCase() === name.toLowerCase())
+            ? { ...m, status: taken ? 'taken' : 'upcoming' }
+            : m
+        );
+      });
 
       const newLog: SyncLog = {
         id: `slog-med-${Date.now()}`,
-        time: '8:05 PM',
+        time: timeLabel,
         device: 'Manual Checklist',
         status: 'synced',
-        value: taken ? '✓ Confirmed at 8:05 PM' : `Unchecked: ${name}`,
-        user: 'Ramesh (Dad)'
+        value: taken ? `✓ Confirmed ${name} at ${timeLabel}` : `Unchecked: ${name}`,
+        user: `${primaryParentName} (Parent)`
       };
       setSyncLogs((prev) => [newLog, ...prev]);
 
@@ -996,9 +1087,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const medNotif: AppNotification = {
           id: `sim-notif-med-${Date.now()}`,
           title: 'Medication Adherence Sync',
-          message: "Dad's medication was confirmed.",
+          message: `${primaryParentName} marked ${name} as taken at ${timeLabel}.`,
           type: 'sync',
-          time: '8:05 PM',
+          time: timeLabel,
           read: false
         };
         setNotifications((prev) => [medNotif, ...prev]);
@@ -1008,29 +1099,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const handleParentCheckIn = async (status: 'Good' | 'Tired' | 'Unwell') => {
+  const handleParentCheckIn = async (
+    status: 'Good' | 'Tired' | 'Unwell',
+    note?: string,
+    idempotencyKey?: string
+  ) => {
     await runWithSyncLoader(async () => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       const updatedPerson = await familyService.updateCheckIn('dad', status);
       const targetSubject = people.find((p) => p.id === currentPersonId) || people[0];
-      const subjectUuid = targetSubject?.backendSubjectId;
+      const subjectUuid =
+        targetSubject?.backendSubjectId || (user?.id && UUID_REGEX.test(user.id) ? user.id : undefined);
+      const noteText = note?.trim() || `Logged ${status} check-in`;
+      const severity: 'low' | 'medium' | 'high' | 'critical' =
+        status === 'Unwell'
+          ? /chest|breath|dizzy|fall|pain|uncomfortable/i.test(noteText)
+            ? 'critical'
+            : 'high'
+          : status === 'Tired'
+            ? 'medium'
+            : 'low';
+
       if (subjectUuid && UUID_REGEX.test(subjectUuid)) {
         const mappedFeeling =
           status === 'Good' ? 'good' : status === 'Tired' ? 'okay' : 'not_well';
-        postCareApi(`/subjects/${subjectUuid}/check-ins`, 'POST', {
+        await postCareApi(`/subjects/${subjectUuid}/check-ins`, 'POST', {
           feeling: mappedFeeling,
-          note: `Logged ${status} check-in`,
-          actor_id: user?.id || subjectUuid
+          note: noteText,
+          severity,
+          actor_id: user?.id || subjectUuid,
+          idempotency_key: idempotencyKey || `chk-${subjectUuid}-${Date.now()}`
         });
       }
 
-      // Clear active check-in request notification
-      setNotifications((prev) =>
-        prev.map((n) =>
+      // Clear active check-in request notification and add coordinator confirmation/alert notification
+      setNotifications((prev) => [
+        {
+          id: `notif-checkin-${Date.now()}`,
+          title:
+            status === 'Unwell'
+              ? `Urgent: ${primaryParentName} reported Not Well`
+              : `${primaryParentName} checked in`,
+          message:
+            status === 'Unwell'
+              ? `${noteText} (Severity: ${severity.toUpperCase()})`
+              : `Feeling ${status}. Family circle has been updated.`,
+          type: status === 'Unwell' ? 'alert' : 'info',
+          time: 'Just now',
+          read: false,
+          recipient: 'coordinator'
+        },
+        ...prev.map((n) =>
           n.recipient === 'parent' && n.category === 'kinguardian_request'
             ? { ...n, read: true }
             : n
         )
+      ]);
+      showToast(
+        status === 'Unwell'
+          ? `Urgent check-in sent (${severity.toUpperCase()}) — ${coordinatorName.split(' ')[0] || 'family'} alerted.`
+          : `Check-in saved — ${coordinatorName.split(' ')[0] || 'family'} has been updated.`
       );
 
       // If Dad says Good, clear the active guardian-moment scenario
@@ -1041,11 +1169,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setPeople((prev) =>
         prev.map((p) => {
-          if (p.id === 'dad') {
+          if (p.id === (targetSubject?.id || 'dad') || p.id === 'dad') {
             return {
+              ...p,
               ...updatedPerson,
+              id: p.id,
+              backendSubjectId: p.backendSubjectId,
               wellbeingStatus: status === 'Good' ? ('doing-well' as const) : ('attention' as const),
-              currentStatus: status === 'Good' ? "I'm feeling okay." : `Feels ${status}`,
+              currentStatus: status === 'Good' ? 'Good — feeling well' : `Feels ${status}`,
               lastCheckIn: 'Today'
             };
           }
@@ -1121,8 +1252,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await runWithSyncLoader(async () => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       const newMember = await familyService.addParent(payload);
-      // Persist to PostgreSQL care_subjects table
+      // Ensure a family exists for this coordinator and link the parent subject (FAM-001)
+      let familyId: string | undefined;
+      try {
+        const famKey = `@kinguardian_${user?.id || 'guest'}_family_id`;
+        familyId = (await AsyncStorage.getItem(famKey)) || undefined;
+        if (!familyId) {
+          const famRes = await apiClient.families.create(
+            `${coordinatorName}'s Care Circle`,
+            user?.id
+          );
+          if (famRes?.data?.id) {
+            familyId = famRes.data.id;
+            await AsyncStorage.setItem(famKey, familyId);
+            setActiveFamilyId(familyId);
+            setUserFamilies((prev) =>
+              prev.some((f) => f.id === familyId)
+                ? prev
+                : [...prev, { id: familyId!, name: famRes.data?.name || `${coordinatorName}'s Care Circle` }]
+            );
+          }
+        }
+      } catch {
+        // Offline fallback preserved
+      }
+
+      // Persist to PostgreSQL care_subjects + family_memberships tables
       const dbSubject = await postCareApi('/subjects', 'POST', {
+        family_id: familyId || null,
         name: payload.name,
         relationship: payload.relationship || 'Parent',
         age: payload.age || 65,
@@ -1169,6 +1326,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const uploadedDoc = await documentService.uploadDocument(newDoc);
       setDocuments((prev) => [uploadedDoc, ...prev]);
 
+      const targetSubject = people.find((p) => p.id === currentPersonId) || people[0];
+      const subjectId = targetSubject?.backendSubjectId || user?.id || 'dad';
+      const safeFilename = `${newDoc.name.toLowerCase().replace(/\s+/g, '_')}.jpg`;
+      await apiClient.documents
+        .validateUpload({
+          subject_id: subjectId,
+          filename: safeFilename,
+          mime_type: 'image/jpeg',
+          size_bytes: 1400000,
+          category: newDoc.category || 'prescription',
+          actor_id: user?.id
+        })
+        .catch(() => {});
+      const refRes = await apiClient.documents
+        .createReference({
+          subject_id: subjectId,
+          family_id: activeFamilyId,
+          title: newDoc.name,
+          category: newDoc.category || 'lab_report',
+          filename: safeFilename,
+          mime_type: 'image/jpeg',
+          size_bytes: 1400000,
+          summary: newDoc.summary,
+          uploaded_by: newDoc.uploader,
+          shared_with_coordinator: true
+        })
+        .catch(() => null);
+
+      if (refRes?.data?.id) {
+        apiClient.documents
+          .processReference(String(refRes.data.id), 'ready')
+          .then((procRes) => {
+            if (procRes?.data?.processing_status === 'ready') {
+              setDocuments((prev) =>
+                prev.map((d) => (d.id === uploadedDoc.id ? { ...d, status: 'parsed' } : d))
+              );
+            }
+          })
+          .catch(() => {});
+      }
+
+      setNotifications((prev) => [
+        {
+          id: `notif-doc-${Date.now()}`,
+          title: `New report shared: ${newDoc.name}`,
+          message: newDoc.summary || `${primaryParentName} shared a new document via FileNest.`,
+          type: 'info',
+          time: 'Just now',
+          read: false,
+          recipient: 'coordinator',
+          actionScreen: 'search_records',
+          actionText: 'Open Records'
+        },
+        ...prev
+      ]);
+
       const docRecord: HealthRecordItem = {
         id: `rec-doc-${Date.now()}`,
         category: 'documents',
@@ -1208,11 +1421,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const handleAddMedication = (med: { name: string; dosage: string; person: string }) => {
+  const handleAddMedication = async (med: { name: string; dosage: string; person: string }) => {
+    if (!consentApproved) {
+      showToast('Permission denied: Medication-management consent is required.');
+      return;
+    }
+    const targetPersonId = med.person.toLowerCase().includes('dad') ? 'dad' : 'mom';
+    const targetSubject = people.find((p) => p.id === targetPersonId) || people[0];
+    if (targetSubject?.backendSubjectId && UUID_REGEX.test(targetSubject.backendSubjectId)) {
+      try {
+        await apiClient.medications.updateDefinition(targetSubject.backendSubjectId, {
+          medication_name: med.name,
+          dose: med.dosage,
+          action: 'create'
+        });
+      } catch (err: any) {
+        if (err?.status === 403 || String(err?.message || '').toLowerCase().includes('permission')) {
+          showToast('Permission denied: You lack medication-management permission.');
+          return;
+        }
+      }
+    }
+
     const medRec: HealthRecordItem = {
       id: `med-${Date.now()}`,
       category: 'medications',
-      personId: med.person.toLowerCase().includes('dad') ? 'dad' : 'mom',
+      personId: targetPersonId,
       title: med.name,
       subtitle: `${med.dosage} • Prescribed medication`,
       date: 'Today',
@@ -1248,6 +1482,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setRecords((prev) => [apptRec, ...prev]);
 
+    const targetPerson = people.find((p) => p.id === currentPersonId) || people[0];
+    const parentTz =
+      targetPerson?.timezone ||
+      getTimezoneForLocation(targetPerson?.city || 'Chennai', targetPerson?.country || 'India');
+    const scheduledAtIso = buildParentLocalAppointmentIso(appt.date, appt.time, parentTz);
+
     const newAppt: Appointment = {
       id: `appt-new-${Date.now()}`,
       personId: currentPersonId,
@@ -1259,6 +1499,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'upcoming'
     };
     setAppointments((prev) => [newAppt, ...prev]);
+
+    const subjectUuid = targetPerson?.backendSubjectId;
+    if (subjectUuid && UUID_REGEX.test(subjectUuid)) {
+      postCareApi(`/subjects/${subjectUuid}/appointments`, 'POST', {
+        title: `${appt.specialty} Consultation`,
+        doctor_name: appt.doctor,
+        clinic_name: 'Apollo Clinic, Chennai',
+        scheduled_at: scheduledAtIso,
+        timezone: parentTz
+      }).catch(() => {});
+    }
     showToast(`Scheduled ${appt.specialty} appointment with ${appt.doctor}.`);
   };
 
@@ -1278,6 +1529,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setRecords((prev) => [noteRec, ...prev]);
     showToast('Injected context note to clinical history.');
+  };
+
+  // --- PARENT MEDICAL RECORDS ---
+  const [medicalProfiles, setMedicalProfiles] = useState<Record<string, MedicalProfile>>({});
+  const [medicalLoadedFor, setMedicalLoadedFor] = useState<string | null>(null);
+  const medicalStorageKey = user
+    ? isDemoAccount
+      ? 'kinguardian_demo_medical_profiles_v1'
+      : `@kinguardian_${user.id}_medical_profiles`
+    : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    setMedicalLoadedFor(null);
+    if (!medicalStorageKey) {
+      setMedicalProfiles({});
+      return;
+    }
+    AsyncStorage.getItem(medicalStorageKey)
+      .then((stored) => {
+        if (cancelled) return;
+        setMedicalProfiles(stored ? JSON.parse(stored) : {});
+        setMedicalLoadedFor(medicalStorageKey);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setMedicalProfiles({});
+        setMedicalLoadedFor(medicalStorageKey);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [medicalStorageKey]);
+
+  useEffect(() => {
+    if (!medicalStorageKey || medicalLoadedFor !== medicalStorageKey) return;
+    AsyncStorage.setItem(medicalStorageKey, JSON.stringify(medicalProfiles)).catch((err) =>
+      console.warn('Failed to save medical profiles:', err)
+    );
+  }, [medicalProfiles, medicalLoadedFor, medicalStorageKey]);
+
+  const updateMedicalProfile = (personId: string, patch: Partial<MedicalProfile>) => {
+    setMedicalProfiles((prev) => {
+      const person = people.find((p) => p.id === personId);
+      const base = prev[personId] || createEmptyMedicalProfile(personId, person?.conditions || []);
+      return { ...prev, [personId]: { ...base, ...patch, personId } };
+    });
+  };
+
+  const addMedicalRecord = (input: MedicalRecordInput): boolean => {
+    const title = input.title.trim();
+    if (!input.personId || !title) {
+      showToast('Please enter a title for the medical record.');
+      return false;
+    }
+    const record: HealthRecordItem = {
+      id: `medrec-${Date.now()}`,
+      category: MEDICAL_RECORD_CATEGORY,
+      personId: input.personId,
+      title,
+      subtitle: [input.provider?.trim(), input.date.trim()].filter(Boolean).join(' • '),
+      details: input.notes?.trim() || undefined,
+      date: input.date.trim() || new Date().toLocaleDateString(),
+      status: 'Saved',
+      tag: input.type,
+      icon: 'description',
+      iconBgColor: 'bg-[#e6eeff]',
+      iconColor: 'text-[#2a14b4]'
+    };
+    setRecords((prev) => [record, ...prev]);
+    showToast(`${input.type} saved to ${getPersonName(input.personId)}'s medical records.`);
+    return true;
+  };
+
+  const removeMedicalRecord = (recordId: string) => {
+    setRecords((prev) => prev.filter((r) => r.id !== recordId));
+    showToast('Medical record removed.');
   };
 
   // --- USER SPECIFIED STATE MUTATIONS ---
@@ -1353,6 +1681,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await runWithSyncLoader(async () => {
       await medicationService.sendReminder(medicationId);
       const med = medications.find((m) => m.id === medicationId);
+      const targetSubject = people.find((p) => p.id === 'dad') || people[0];
+      if (targetSubject?.backendSubjectId && UUID_REGEX.test(targetSubject.backendSubjectId)) {
+        await apiClient.medications
+          .sendReminder(targetSubject.backendSubjectId, {
+            medication_name: med?.name || 'Atorvastatin 20mg',
+            channel: 'sms',
+            actor_id: user?.id
+          })
+          .catch(() => {});
+      }
 
       const parentNotif: AppNotification = {
         id: `scen-notif-remind-${Date.now()}`,
@@ -1406,15 +1744,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await runWithSyncLoader(async () => {
       const targetSubject = people.find((p) => p.id === task.personId) || people[0];
       const subjectUuid = targetSubject?.backendSubjectId;
+      const idemKey = `task-${subjectUuid || task.personId}-${task.title
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')}-${(task.assignedTo || 'unassigned')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')}`;
       const dbTask = await postCareApi('/care/tasks', 'POST', {
+        family_id: activeFamilyId && UUID_REGEX.test(activeFamilyId) ? activeFamilyId : undefined,
         subject_id: subjectUuid && UUID_REGEX.test(subjectUuid) ? subjectUuid : undefined,
         title: task.title,
         assigned_to: task.assignedTo,
         priority: task.priority || 'medium',
-        due_at: task.dueAt
+        due_at: task.dueAt,
+        idempotency_key: idemKey
       });
       const persistedTask: CareTask = dbTask?.data?.id ? { ...task, id: dbTask.data.id } : task;
-      setCareTasks((prev) => [...prev, persistedTask]);
+      setCareTasks((prev) =>
+        prev.some(
+          (t) =>
+            t.id === persistedTask.id ||
+            (t.title.toLowerCase() === persistedTask.title.toLowerCase() &&
+              t.assignedTo.toLowerCase() === persistedTask.assignedTo.toLowerCase() &&
+              t.personId === persistedTask.personId)
+        )
+          ? prev
+          : [...prev, persistedTask]
+      );
       const newLog: SyncLog = {
         id: `slog-task-${Date.now()}`,
         time: 'Just now',
@@ -1533,6 +1890,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const handleSendMessage = (text: string) => {
+    const now = new Date();
+    const localTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const tzParts = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(now);
+    const tzLabel = tzParts.find((p) => p.type === 'timeZoneName')?.value || '';
+
     const newMsg: ChatMessage = {
       id: Date.now().toString(),
       sender: 'user',
@@ -1541,13 +1903,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         user?.avatarUrl ||
         'https://lh3.googleusercontent.com/aida-public/AB6AXuBjb58pDYmLPOvRb2C93qIwVmN3Z3qZ__ljM1T9ZSdVoVI9ovH8x3UkvVX2km1jcc-lJDB8XKVXGhKX0bZL8qDi2s9jgC8eOKs1TubpaykQObp6xTg11e7t9fDFBiO9G_knt_Iu91RQ6oYuQGrd_EwUBKvQprl0XXO1mrgZ2LripRVXQ9ztlZOQr21ScUbgnP5iva9lVWOYFTQ4E6180FpDmnFn1lhIDcG8awhKsT88RjoTEgkPxtmV',
       text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' BST'
+      timestamp: tzLabel ? `${localTime} ${tzLabel}` : localTime
     };
     setChatMessages((prev) => [...prev, newMsg]);
   };
 
   const handleMarkRead = (id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id)) {
+      postCareApi(`/notifications/${id}/read`, 'POST', {}).catch(() => {});
+    }
+  };
+
+  const handleDismissNotification = (id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id)) {
+      postCareApi(`/notifications/${id}/dismiss`, 'POST', {}).catch(() => {});
+    }
   };
 
   const handleClearAllNotifications = () => {
@@ -1671,7 +2043,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newTasks: CareTask[] = [...DEFAULT_CARE_TASKS];
     const newInsights: AIInsight[] = [...DEFAULT_AI_INSIGHTS];
     let newBP = '120/80 mmHg';
-    let newPeople = [...INITIAL_PEOPLE];
+    const customAddedParents = people.filter((p) => p.id !== 'dad' && p.id !== 'mom');
+    let newPeople = isDemoAccount
+      ? [...INITIAL_PEOPLE, ...customAddedParents]
+      : [...people];
 
     if (scenario === 'normal') {
       newPeople = newPeople.map((p) => {
@@ -1707,18 +2082,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       // Flag Dad Atorvastatin as missed
       newMeds = newMeds.map((m) => (m.id === 'rec-5' ? { ...m, status: 'missed' } : m));
-      // Add notification alert
-      newNotifs.unshift({
-        id: `scen-notif-missed-${Date.now()}`,
-        title: 'Adherence Alert: Evening Atorvastatin',
-        message:
-          'I noticed Dad missed his evening Atorvastatin dose. The data shows this is different from Dad’s usual pattern. You may want to discuss this with his doctor.',
-        type: 'alert',
-        time: 'Just now',
-        read: false,
-        recipient: 'coordinator',
-        category: 'medication'
-      });
+      const targetSubject = people.find((p) => p.id === 'dad') || people[0];
+      if (targetSubject?.backendSubjectId && UUID_REGEX.test(targetSubject.backendSubjectId)) {
+        apiClient.medications
+          .recordAdherence(
+            targetSubject.backendSubjectId,
+            {
+              medication_name: 'Atorvastatin',
+              dose: '20mg',
+              scheduled_time: '8:00 PM',
+              status: 'missed',
+              confirmed_by: 'scheduler'
+            },
+            `missed-atorvastatin-${new Date().toISOString().slice(0, 10)}`
+          )
+          .catch(() => {});
+      }
+      // Add parent reminder & coordinator escalation notifications (MED-004)
+      newNotifs.unshift(
+        {
+          id: `scen-notif-missed-parent-${Date.now()}`,
+          title: 'Medication Reminder: Atorvastatin 20mg',
+          message:
+            'Hi Dad, your evening Atorvastatin 20mg dose is overdue. Please take it or mark it as taken.',
+          type: 'reminder',
+          time: 'Just now',
+          read: false,
+          recipient: 'parent',
+          category: 'medication'
+        },
+        {
+          id: `scen-notif-missed-${Date.now()}`,
+          title: 'Adherence Alert: Evening Atorvastatin',
+          message:
+            'I noticed Dad missed his evening Atorvastatin dose. Reminder sent to parent.',
+          type: 'alert',
+          time: 'Just now',
+          read: false,
+          recipient: 'coordinator',
+          category: 'medication'
+        }
+      );
       // Add care task
       newTasks.unshift({
         id: `scen-task-missed-${Date.now()}`,
@@ -1908,9 +2312,129 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Check-in request sent to ${primaryParentName}.`);
   };
 
+  const switchFamily = async (familyId: string) => {
+    setActiveFamilyId(familyId);
+    try {
+      const famKey = `@kinguardian_${user?.id || 'guest'}_family_id`;
+      await AsyncStorage.setItem(famKey, familyId);
+      const dash = await apiClient.families.getDashboard(familyId);
+      if (dash?.data) {
+        const famSubjects: Person[] = (dash.data.subjects || []).map((s: any) => ({
+          id: String(s.id),
+          backendSubjectId: String(s.id),
+          name: s.name || 'Parent',
+          relationship: s.relationship || 'Parent',
+          relation: s.relationship || 'Parent',
+          age: s.age || 65,
+          city: s.city || 'Chennai',
+          country: s.country || 'India',
+          timezone: s.timezone || 'Asia/Kolkata',
+          location: `${s.city || 'Chennai'}, ${s.country || 'India'}`,
+          avatarUrl: INITIAL_PEOPLE[0].avatarUrl,
+          wellbeingStatus: 'doing-well',
+          currentStatus: 'Vitals steady',
+          lastCheckIn: 'Today'
+        }));
+        setPeople(famSubjects);
+        setCurrentPersonId(famSubjects[0]?.id || '');
+        setCareTasks(
+          (dash.data.tasks || []).map((t: any) => ({
+            id: String(t.id),
+            personId: String(t.subject_id || famSubjects[0]?.id || ''),
+            title: t.title,
+            status: t.status || 'pending',
+            dueAt: t.due_at || 'Today',
+            priority: t.priority || 'medium',
+            assignedTo: t.assigned_to || 'Caregiver'
+          }))
+        );
+        setNotifications(
+          (dash.data.notifications || []).map((n: any, idx: number) => ({
+            id: String(n.id || `fam-notif-${idx}`),
+            title: String(n.event_type || 'Family Update').replace(/\./g, ' '),
+            message: typeof n.payload === 'string' ? n.payload : JSON.stringify(n.payload || {}),
+            type: 'info',
+            time: 'Recent',
+            read: false,
+            recipient: 'coordinator'
+          }))
+        );
+        setConsentApproved((dash.data.permissions || []).length > 0);
+      }
+      showToast('Switched family workspace — isolated data loaded.');
+    } catch {
+      showToast('Switched family context.');
+    }
+  };
+
+  const completeOnboarding = async (config: {
+    userLoc: string;
+    parentLoc: string;
+    inviteMethod?: 'WhatsApp' | 'SMS' | 'Email';
+    parentName?: string;
+    parentPhone?: string;
+  }): Promise<string | null> => {
+    const famKey = `@kinguardian_${user?.id || 'guest'}_family_id`;
+    let familyId: string | null = null;
+    try {
+      familyId = (await AsyncStorage.getItem(famKey)) || null;
+      if (!familyId) {
+        const listRes = await apiClient.families.list().catch(() => null);
+        if (listRes?.data && listRes.data.length > 0) {
+          familyId = listRes.data[0].id;
+          setUserFamilies(listRes.data.map((f) => ({ id: f.id, name: f.name })));
+        }
+      }
+      if (!familyId) {
+        const familyName = `${coordinatorName}'s Care Circle`;
+        const famRes = await apiClient.families.create(familyName, user?.id);
+        if (famRes?.data?.id) {
+          familyId = famRes.data.id;
+          setUserFamilies((prev) =>
+            prev.some((f) => f.id === familyId)
+              ? prev
+              : [...prev, { id: familyId!, name: famRes.data?.name || familyName }]
+          );
+        }
+      }
+      if (familyId) {
+        await AsyncStorage.setItem(famKey, familyId);
+        setActiveFamilyId(familyId);
+        if (config.parentName) {
+          await apiClient.families
+            .createInvitation({
+              family_id: familyId,
+              invited_name: config.parentName,
+              invited_phone: config.parentPhone || undefined,
+              role: 'parent',
+              invited_by: user?.id
+            })
+            .catch(() => {});
+        }
+      }
+      await AsyncStorage.setItem(
+        `@kinguardian_${user?.id || 'guest'}_onboarding_loc`,
+        JSON.stringify({ userLoc: config.userLoc, parentLoc: config.parentLoc })
+      );
+    } catch {
+      // Offline fallback preserved
+    }
+    return familyId;
+  };
+
   return (
     <AppContext.Provider
       value={{
+        activeFamilyId,
+        userFamilies,
+        switchFamily,
+        completeOnboarding,
+        // --- PARENT MEDICAL RECORDS ---
+        medicalProfiles,
+        updateMedicalProfile,
+        addMedicalRecord,
+        removeMedicalRecord,
+
         // --- EMERGENCY CONTACTS MANAGEMENT (M2) ---
         emergencyContacts,
         fetchEmergencyContacts,
@@ -1997,6 +2521,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         handleWearableSyncRefresh,
         handleSendMessage,
         handleMarkRead,
+        handleDismissNotification,
         handleClearAllNotifications,
         currentLoopStep,
         handleAdvanceLoop,

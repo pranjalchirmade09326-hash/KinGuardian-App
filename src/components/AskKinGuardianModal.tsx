@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
-  Modal,
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
@@ -110,7 +109,10 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
           body: JSON.stringify({
             query: text,
             patientName: subjectName,
-            currentBP: context?.currentBP || '138/88 mmHg'
+            currentBP: context?.currentBP || '138/88 mmHg',
+            agentRole: 'general',
+            provider: 'auto',
+            language: 'auto'
           })
         });
         if (response.ok) {
@@ -174,11 +176,12 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
   const sheetContent = (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
       style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}
     >
       <View
-        style={{ width: '100%', maxHeight: '85%' }}
-        className="bg-white rounded-t-[28px] px-4 pb-5 pt-3 space-y-4 shadow-xl"
+        style={{ width: '100%', height: '88%', maxHeight: 680 }}
+        className="bg-white rounded-t-[28px] px-4 pb-5 pt-3 space-y-3 shadow-xl"
       >
           {/* iOS Grabber Handle */}
           <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
@@ -203,7 +206,9 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
           <ScrollView
             ref={scrollViewRef}
             onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
-            className="flex-1 space-y-4"
+            style={{ flex: 1, minHeight: 0, width: '100%' }}
+            contentContainerStyle={{ paddingBottom: 12, gap: 12, width: '100%' }}
+            showsVerticalScrollIndicator={false}
           >
             {messages.map((m) => {
               const isAi = m.sender === 'ai';
@@ -217,41 +222,47 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
               return (
                 <View
                   key={m.id}
-                  className={`flex-row gap-2.5 max-w-[85%] ${isAi ? 'self-start' : 'self-end flex-row-reverse'}`}
+                  style={{
+                    maxWidth: '88%',
+                    alignSelf: isAi ? 'flex-start' : 'flex-end',
+                    flexShrink: 1
+                  }}
+                  className={`p-3.5 rounded-2xl space-y-1.5 ${
+                    isAi ? 'bg-neutral-100 border border-neutral-200/50' : 'bg-[#007aff]'
+                  }`}
                 >
-                  <View
-                    className={`p-4 rounded-2xl space-y-1.5 ${
-                      isAi ? 'bg-neutral-100 border border-neutral-200/50' : 'bg-[#007aff]'
-                    }`}
+                  <Text
+                    className={`text-[9px] font-bold uppercase ${isAi ? 'text-[#af52de]' : 'text-blue-200'}`}
                   >
-                    <Text
-                      className={`text-[9px] font-bold uppercase ${isAi ? 'text-[#af52de]' : 'text-blue-200'}`}
-                    >
-                      {m.senderName} • {m.timestamp}
-                    </Text>
-                    <Text
-                      className={`text-xs md:text-sm leading-relaxed ${isAi ? 'text-neutral-800' : 'text-white'}`}
-                    >
-                      {displayText}
-                    </Text>
+                    {m.senderName} • {m.timestamp}
+                  </Text>
+                  <Text
+                    style={{ flexShrink: 1 }}
+                    className={`text-xs md:text-sm leading-relaxed ${isAi ? 'text-neutral-800' : 'text-white'}`}
+                  >
+                    {displayText}
+                  </Text>
 
-                    {/* Citations */}
-                    {isAi && displayCitations && displayCitations.length > 0 && (
-                      <View className="pt-2 border-t border-neutral-200 mt-1.5 space-y-1">
-                        <View className="flex-row items-center gap-1">
-                          <FileText size={10} color="#8e8e93" />
-                          <Text className="text-[9px] font-bold text-neutral-500 uppercase tracking-wider">
-                            Citations &amp; Grounding
-                          </Text>
-                        </View>
-                        {displayCitations.map((cit, idx) => (
-                          <Text key={idx} className="text-[9px] text-neutral-500 font-semibold">
-                            &#8226; {cit}
-                          </Text>
-                        ))}
+                  {/* Citations */}
+                  {isAi && displayCitations && displayCitations.length > 0 && (
+                    <View className="pt-2 border-t border-neutral-200 mt-1.5 space-y-1">
+                      <View className="flex-row items-center gap-1">
+                        <FileText size={10} color="#8e8e93" />
+                        <Text className="text-[9px] font-bold text-neutral-500 uppercase tracking-wider">
+                          Citations &amp; Grounding
+                        </Text>
                       </View>
-                    )}
-                  </View>
+                      {displayCitations.map((cit, idx) => (
+                        <Text
+                          key={idx}
+                          style={{ flexShrink: 1 }}
+                          className="text-[9px] text-neutral-500 font-semibold"
+                        >
+                          &#8226; {cit}
+                        </Text>
+                      ))}
+                    </View>
+                  )}
                 </View>
               );
             })}
@@ -327,9 +338,7 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
     );
   }
 
-  return (
-    <Modal visible={isOpen} animationType="slide" transparent={true} onRequestClose={onClose}>
-      {sheetContent}
-    </Modal>
-  );
+  if (!isOpen) return null;
+
+  return <View className="absolute inset-0 z-50">{sheetContent}</View>;
 };

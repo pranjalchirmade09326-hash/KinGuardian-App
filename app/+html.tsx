@@ -15,6 +15,7 @@ export default function RootHtml({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover"
         />
+        <meta name="theme-color" content="#007aff" />
         <title>KinGuardian • Cross-Border Elder Care for NRI Families</title>
         <meta
           name="description"
@@ -42,6 +43,18 @@ export default function RootHtml({ children }: PropsWithChildren) {
                 overflow-x: hidden;
                 background-color: #ffffff;
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
+                text-rendering: optimizeLegibility;
+                scroll-behavior: smooth;
+                overscroll-behavior-y: contain;
+                touch-action: manipulation;
+              }
+              * {
+                -webkit-tap-highlight-color: transparent;
+              }
+              button, a, [role="button"] {
+                touch-action: manipulation;
               }
               #root {
                 display: flex;

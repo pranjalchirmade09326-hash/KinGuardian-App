@@ -4,7 +4,6 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
-  Modal,
   TextInput,
   ActivityIndicator,
   Platform
@@ -25,6 +24,7 @@ import {
   Edit2
 } from 'lucide-react-native';
 import { useAuth } from '../../src/hooks/useAuth';
+import { getTimezoneAbbreviation, getTimezoneForLocation } from '../../src/utils/timezone';
 
 export default function CoordinatorProfileRoute() {
   const context = useContext(AppContext);
@@ -43,6 +43,9 @@ export default function CoordinatorProfileRoute() {
   const [editNotes, setEditNotes] = useState(user?.emergency_notes || '');
 
   if (!context) return null;
+
+  const resolvedTimezone = user?.timezone || getTimezoneForLocation(user?.city, user?.country);
+  const timezoneLabel = getTimezoneAbbreviation(new Date(), resolvedTimezone) || 'GMT';
 
   const handleOpenEdit = () => {
     setEditName(user?.name || context.coordinatorName || 'Coordinator');
@@ -108,7 +111,7 @@ export default function CoordinatorProfileRoute() {
                 </Text>
                 <Text className="text-xs text-neutral-400 mt-1 font-semibold">
                   {user?.city || 'London'}, {user?.country || 'United Kingdom'} (
-                  {user?.timezone || 'BST'})
+                  {timezoneLabel})
                 </Text>
                 {user?.phone ? (
                   <Text className="text-[10px] text-neutral-400 font-medium mt-0.5">
@@ -119,33 +122,12 @@ export default function CoordinatorProfileRoute() {
             </View>
             <TouchableOpacity
               onPress={handleOpenEdit}
-              className="p-2.5 bg-blue-50 rounded-xl flex-row items-center gap-1 active:scale-95"
+              activeOpacity={0.8}
+              style={{ zIndex: 10 }}
+              className="px-3 py-2 bg-blue-50 rounded-xl flex-row items-center gap-1.5 shrink-0 active:scale-95"
             >
               <Edit2 size={13} color="#007aff" />
               <Text className="text-xs font-bold text-[#007aff]">Edit</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Switch Persona Box */}
-          <View className="p-5 rounded-2xl border border-neutral-100 bg-white shadow-sm space-y-3.5">
-            <View className="flex-row items-center gap-2">
-              <Users size={18} color="#ff9500" />
-              <Text className="text-sm font-bold text-neutral-900">Prototype Persona Switcher</Text>
-            </View>
-            <Text className="text-xs text-neutral-500 leading-normal">
-              Test the two-sided product experiences. Switch to Parent Mode to see Ramesh's large
-              high-contrast checklist in Chennai.
-            </Text>
-            <TouchableOpacity
-              onPress={() => {
-                context.setAppMode('parent');
-                context.showToast(`Switched persona to ${context.primaryParentName} (Parent Mode)`);
-                router.replace('/(parent)');
-              }}
-              activeOpacity={0.8}
-              className="w-full bg-[#007aff] py-3 rounded-xl items-center justify-center"
-            >
-              <Text className="text-xs font-bold text-white">Switch to Parent Mode</Text>
             </TouchableOpacity>
           </View>
 
@@ -217,14 +199,23 @@ export default function CoordinatorProfileRoute() {
         />
 
         {/* Clinical Ingestion Trust Settings Modal */}
-        <Modal
-          visible={showTrustModal}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setShowTrustModal(false)}
-        >
-          <View className="flex-1 bg-black/50 justify-end">
-            <View className="bg-white rounded-t-[28px] p-6 pt-3 space-y-4 shadow-xl">
+        {showTrustModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-4 sm:p-5 pt-3 space-y-3 shadow-xl overflow-hidden"
+            >
               {/* iOS Grabber Handle */}
               <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
 
@@ -280,17 +271,26 @@ export default function CoordinatorProfileRoute() {
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        )}
 
         {/* Connected Devices Modal */}
-        <Modal
-          visible={showDevicesModal}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setShowDevicesModal(false)}
-        >
-          <View className="flex-1 bg-black/50 justify-end">
-            <View className="bg-white rounded-t-[28px] p-6 pt-3 space-y-4 shadow-xl">
+        {showDevicesModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-4 sm:p-5 pt-3 space-y-3 shadow-xl overflow-hidden"
+            >
               {/* iOS Grabber Handle */}
               <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
 
@@ -366,17 +366,26 @@ export default function CoordinatorProfileRoute() {
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        )}
 
         {/* Edit Coordinator Profile Modal */}
-        <Modal
-          visible={showEditModal}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setShowEditModal(false)}
-        >
-          <View className="flex-1 bg-black/50 justify-end">
-            <View className="bg-white rounded-t-[28px] max-h-[85%] p-6 pt-3 space-y-4 shadow-xl">
+        {showEditModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-4 sm:p-5 pt-3 space-y-3 shadow-xl overflow-hidden"
+            >
               <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
 
               <View className="flex-row justify-between items-center pb-2 border-b border-neutral-100">
@@ -477,7 +486,7 @@ export default function CoordinatorProfileRoute() {
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        )}
       </View>
       <SimulatorControls
         onTriggerNotification={context.handleTriggerSimulation}

@@ -9,7 +9,6 @@ import {
 import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
-  MessageCircle,
   Sparkles,
   Send,
   CheckCircle2,
@@ -24,10 +23,7 @@ import { AuthContext } from '../../src/store/AuthContext';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { BottomNavBar } from '../../src/components/Navigation';
 import { openWhatsApp } from '../../src/utils/whatsapp';
-import {
-  whatsAppCloudService,
-  type IncomingWhatsAppReply
-} from '../../src/services/WhatsAppCloudService';
+import type { IncomingWhatsAppReply } from '../../src/services/WhatsAppCloudService';
 
 export default function WhatsAppHubPage() {
   const context = useContext(AppContext);
@@ -51,7 +47,7 @@ export default function WhatsAppHubPage() {
   >('digest');
   const [customMessage, setCustomMessage] = useState<string | null>(null);
   const [sentSuccess, setSentSuccess] = useState(false);
-  const [incomingReplies, setIncomingReplies] = useState<IncomingWhatsAppReply[]>([]);
+  const [incomingReplies] = useState<IncomingWhatsAppReply[]>([]);
 
   useEffect(() => {
     if (selectedParent) {
@@ -63,8 +59,6 @@ export default function WhatsAppHubPage() {
   if (!context) return null;
 
   const recipientName = selectedParent?.name || context.primaryParentName || 'Parent';
-  const coordFirstName =
-    auth?.user?.name?.split(' ')[0] || context.coordinatorName?.split(' ')[0] || 'Beta';
   const coordCity = auth?.user?.city || 'abroad';
   const currentBP = context.currentBP || '122/80 mmHg';
 
@@ -136,20 +130,6 @@ export default function WhatsAppHubPage() {
     }
   };
 
-  const handleSimulateReply = () => {
-    const replyText =
-      selectedTemplate === 'alert'
-        ? `Haan ${coordFirstName}, maine 1 glass paani pi liya hai aur rest kar raha hoon. Sab theek hai.`
-        : `Haan ${coordFirstName}, medicine le li hai aur tabiyat bilkul theek hai!`;
-
-    const reply = whatsAppCloudService.parseIncomingReply(recipientPhone, replyText);
-    setIncomingReplies((prev) => [
-      { ...reply, senderName: recipientName },
-      ...prev
-    ]);
-    context.showToast(`WhatsApp reply received from ${recipientName}`);
-  };
-
   const templates = [
     { id: 'digest', label: 'Morning Digest', icon: Sun, color: '#f59e0b' },
     { id: 'alert', label: 'BP Anomaly Alert', icon: AlertTriangle, color: '#dc2626' },
@@ -173,17 +153,10 @@ export default function WhatsAppHubPage() {
               <ArrowLeft size={16} color="#ffffff" />
             </TouchableOpacity>
             <View className="flex-1 min-w-0">
-              <Text className="text-[9px] font-bold text-emerald-100 uppercase tracking-wider">
-                Cross-Border Dispatch
-              </Text>
               <Text className="text-base font-black text-white tracking-tight" numberOfLines={1}>
                 WhatsApp Care Hub
               </Text>
             </View>
-          </View>
-          <View className="bg-white/20 px-2.5 py-1 rounded-full flex-row items-center gap-1 shrink-0">
-            <MessageCircle size={12} color="#ffffff" />
-            <Text className="text-[10px] font-bold text-white">Ready</Text>
           </View>
         </View>
 
@@ -300,24 +273,6 @@ export default function WhatsAppHubPage() {
                     );
                   })}
                 </View>
-              </View>
-
-              {/* Simulate Parent Reply Card */}
-              <View className="bg-white rounded-2xl p-4 border border-neutral-200/80 shadow-xs flex-row items-center justify-between gap-3">
-                <View className="flex-1">
-                  <Text className="text-xs font-bold text-neutral-800">Simulate Parent Reply</Text>
-                  <Text className="text-[10px] text-neutral-400 mt-0.5">
-                    Test KinGuardian incoming WhatsApp webhook
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  onPress={handleSimulateReply}
-                  className="bg-purple-50 border border-purple-200 px-3.5 py-2 rounded-xl active:bg-purple-100"
-                >
-                  <Text className="text-[11px] font-bold text-[#9333ea]">
-                    Receive "HAAN" Reply
-                  </Text>
-                </TouchableOpacity>
               </View>
             </View>
 

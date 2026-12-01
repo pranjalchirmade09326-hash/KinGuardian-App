@@ -1,6 +1,7 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput } from 'react-native';
 import { AppContext } from '../../src/store/AppContext';
+import { apiClient } from '../../src/services/api-client/client';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
@@ -28,6 +29,7 @@ export default function FamilyCommunicationRoute() {
     context?.currentPersonId || context?.familyMembers[0]?.id || 'dad';
 
   const [chatInput, setChatInput] = useState('');
+  const [recipientRole, setRecipientRole] = useState<'family' | 'parent' | 'caregiver'>('family');
   const [messages, setMessages] = useState(() =>
     isDemoAccount
       ? [
@@ -79,21 +81,76 @@ export default function FamilyCommunicationRoute() {
         ]
   );
 
+  useEffect(() => {
+    const famId = context?.activeFamilyId;
+    if (!famId || !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(famId)) return;
+    let active = true;
+    const loadMessages = () => {
+      apiClient.conversations
+        .listMessages(famId)
+        .then((res) => {
+          if (!active || !Array.isArray(res?.data?.messages) || res.data.messages.length === 0) return;
+          setMessages(
+            res.data.messages.map((m: any) => ({
+              sender: String(m.sender_name || 'Coordinator'),
+              role: String(m.sender_role || 'Care Circle'),
+              avatarColor:
+                String(m.sender_role || '').toLowerCase().includes('caregiver')
+                  ? '#34c759'
+                  : String(m.sender_role || '').toLowerCase().includes('copilot')
+                    ? '#af52de'
+                    : '#007aff',
+              message: String(m.body || ''),
+              time: m.created_at
+                ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : 'Recent'
+            }))
+          );
+        })
+        .catch(() => {});
+    };
+    loadMessages();
+    const timer = setInterval(loadMessages, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [context?.activeFamilyId]);
+
   if (!context) return null;
 
-  const handleSendMessage = () => {
-    if (!chatInput.trim()) return;
+  const handleSendMessage = async () => {
+    const text = chatInput.trim();
+    if (!text) return;
+    setChatInput('');
     setMessages((prev) => [
       ...prev,
       {
         sender: coordinatorName,
-        role: 'Primary Coordinator',
+        role: recipientRole === 'family' ? 'Primary Coordinator' : `To ${recipientRole}`,
         avatarColor: '#007aff',
-        message: chatInput,
+        message: text,
         time: 'Just now'
       }
     ]);
-    setChatInput('');
+    const famId = context.activeFamilyId;
+    const activeSubject =
+      context.people.find((p) => p.id === activeParentId)?.backendSubjectId ||
+      context.people[0]?.backendSubjectId;
+    if (famId && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(famId)) {
+      await apiClient.conversations
+        .sendMessage(famId, {
+          body: text,
+          sender_name: coordinatorName,
+          sender_role: 'Primary Coordinator',
+          recipient_role: recipientRole,
+          subject_id:
+            activeSubject && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(activeSubject)
+              ? activeSubject
+              : undefined
+        })
+        .catch(() => {});
+    }
     context.showToast('Message sent to Family Circle.');
   };
 
@@ -133,27 +190,6 @@ export default function FamilyCommunicationRoute() {
         {/* Chat Feed */}
         <ScrollView className="flex-1 px-5 pt-4 space-y-4">
           <View className="space-y-4 pb-28">
-            {/* WhatsApp Care Hub Quick Banner */}
-            <TouchableOpacity
-              onPress={() => router.push('/(coordinator)/whatsapp')}
-              activeOpacity={0.85}
-              className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 flex-row items-center justify-between shadow-xs"
-            >
-              <View className="flex-row items-center gap-3 flex-1 mr-2">
-                <View className="w-9 h-9 rounded-xl bg-[#25D366] items-center justify-center shadow-xs">
-                  <MessageCircle size={18} color="#ffffff" />
-                </View>
-                <View className="flex-1">
-                  <Text className="text-xs font-bold text-emerald-950">WhatsApp Care Hub</Text>
-                  <Text className="text-[11px] text-emerald-700 font-medium">
-                    Send digests, vital alerts &amp; pill reminders directly to {primaryParent}
-                  </Text>
-                </View>
-              </View>
-              <View className="px-2.5 py-1.5 rounded-xl bg-[#25D366]">
-                <Text className="text-[10px] font-bold text-white uppercase">Open Hub</Text>
-              </View>
-            </TouchableOpacity>
             {messages.map((msg, idx) => {
               if (msg.isSystem) {
                 return (
@@ -240,22 +276,51 @@ export default function FamilyCommunicationRoute() {
         </ScrollView>
 
         {/* Chat input box at the bottom */}
-        <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-neutral-200/80 p-4 pb-6 flex-row items-center gap-2">
-          <TextInput
-            placeholder="Message Care circle..."
-            placeholderTextColor="#8e8e93"
-            value={chatInput}
-            onChangeText={setChatInput}
-            onSubmitEditing={handleSendMessage}
-            returnKeyType="send"
-            className="flex-1 bg-neutral-100 border border-neutral-200/50 rounded-full px-4 py-2.5 text-xs text-neutral-800 font-semibold"
-          />
-          <TouchableOpacity
-            onPress={handleSendMessage}
-            className="w-9 h-9 rounded-full bg-[#007aff] items-center justify-center active:scale-95 shadow-sm"
-          >
-            <Send size={12} color="#ffffff" />
-          </TouchableOpacity>
+        <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-neutral-200/80 px-4 pt-2 pb-6 space-y-2">
+          <View className="flex-row gap-1.5">
+            {(
+              [
+                { id: 'family', label: 'All Circle' },
+                { id: 'parent', label: 'Parent' },
+                { id: 'caregiver', label: 'Priya (Caregiver)' }
+              ] as const
+            ).map((opt) => (
+              <TouchableOpacity
+                key={opt.id}
+                onPress={() => setRecipientRole(opt.id)}
+                className={`px-2.5 py-1 rounded-full border ${
+                  recipientRole === opt.id
+                    ? 'bg-[#007aff] border-[#007aff]'
+                    : 'bg-neutral-50 border-neutral-200'
+                }`}
+              >
+                <Text
+                  className={`text-[10px] font-bold ${
+                    recipientRole === opt.id ? 'text-white' : 'text-neutral-600'
+                  }`}
+                >
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View className="flex-row items-center gap-2">
+            <TextInput
+              placeholder="Message Care circle..."
+              placeholderTextColor="#8e8e93"
+              value={chatInput}
+              onChangeText={setChatInput}
+              onSubmitEditing={handleSendMessage}
+              returnKeyType="send"
+              className="flex-1 bg-neutral-100 border border-neutral-200/50 rounded-full px-4 py-2.5 text-xs text-neutral-800 font-semibold"
+            />
+            <TouchableOpacity
+              onPress={handleSendMessage}
+              className="w-9 h-9 rounded-full bg-[#007aff] items-center justify-center active:scale-95 shadow-sm"
+            >
+              <Send size={12} color="#ffffff" />
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
       <SimulatorControls

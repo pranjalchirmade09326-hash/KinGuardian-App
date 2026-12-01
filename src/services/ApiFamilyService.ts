@@ -84,7 +84,8 @@ export class ApiFamilyService {
       payload.relationship?.toLowerCase().includes('father') ||
       payload.relationship?.toLowerCase().includes('dad');
     const relationName = payload.relationship || (isDad ? 'Father' : 'Mother');
-    const fhirId = `synthetic-pat-${Date.now().toString(36)}`;
+    const uniqueSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const fhirId = `synthetic-pat-${uniqueSuffix}`;
 
     let createdSubject: any = null;
     try {
@@ -104,7 +105,7 @@ export class ApiFamilyService {
     }
 
     const newMember: FamilyMember = {
-      id: createdSubject?.id || `parent-${Date.now()}`,
+      id: createdSubject?.id || `parent-${uniqueSuffix}`,
       backendSubjectId: createdSubject?.id,
       name: payload.name,
       relationship: relationName,

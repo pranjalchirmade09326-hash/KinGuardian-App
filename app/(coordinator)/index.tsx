@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { AppContext } from '../../src/store/AppContext';
 import { HealthDashboard } from '../../src/components/HealthDashboard';
@@ -11,14 +11,65 @@ import { NotificationCenter } from '../../src/components/NotificationCenter';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
+import { apiClient } from '../../src/services/api-client/client';
+import { AppNotification } from '../../src/types';
 
 export default function CoordinatorDashboardRoute() {
   const context = useContext(AppContext);
   const router = useRouter();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [dbNotifications, setDbNotifications] = useState<AppNotification[]>([]);
+  const [dbAtorvastatinTaken, setDbAtorvastatinTaken] = useState<boolean | null>(null);
   const [quickActionsTab, setQuickActionsTab] = useState<
     'menu' | 'log_bp' | 'add_med' | 'add_context' | 'add_appt'
   >('menu');
+
+  const fetchDbNotifications = () => {
+    const famId = context?.activeFamilyId;
+    if (!famId || !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(famId)) return;
+    apiClient.notifications
+      .list(famId)
+      .then((res) => {
+        if (!Array.isArray(res?.data)) return;
+        setDbNotifications(
+          res.data
+            .filter((n: any) => n.recipient !== 'parent')
+            .map((n: any) => ({
+              id: String(n.id),
+              title: String(n.title || 'Notification'),
+              message: String(n.message || ''),
+              type: n.notif_type === 'alert' ? 'alert' : 'info',
+              time: n.created_at
+                ? new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : 'Recent',
+              read: Boolean(n.is_read),
+              recipient: 'coordinator' as const
+            }))
+        );
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    fetchDbNotifications();
+    const dadSid = context?.people.find(
+      (p) => p.id === 'dad' || (p.relationship || '').toLowerCase().includes('father')
+    )?.backendSubjectId;
+    if (dadSid && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(dadSid)) {
+      apiClient.medications
+        .listBySubject(dadSid)
+        .then((res) => {
+          if (!Array.isArray(res?.data)) return;
+          const atorv = res.data.find((m: any) =>
+            String(m.medication_name || '').toLowerCase().includes('atorvastatin')
+          );
+          if (atorv) {
+            setDbAtorvastatinTaken(atorv.status === 'taken');
+          }
+        })
+        .catch(() => {});
+    }
+  }, [context?.activeFamilyId, context?.medications]);
 
   if (!context) return null;
 
@@ -33,9 +84,23 @@ export default function CoordinatorDashboardRoute() {
     context.observations[context.currentPersonId] || context.observations.dad;
   const currentPerson =
     context.people.find((p) => p.id === context.currentPersonId) || context.people[0];
-  const isAtorvastatinTaken = context.medications.find((m) => m.id === 'rec-5')?.status === 'taken';
+  const isAtorvastatinTaken =
+    dbAtorvastatinTaken !== null
+      ? dbAtorvastatinTaken
+      : context.medications.find((m) => m.id === 'rec-5')?.status === 'taken';
 
-  const coordinatorNotifications = context.notifications.filter((n) => n.recipient !== 'parent');
+  const localCoordinatorNotifications = context.notifications.filter(
+    (n) => n.recipient !== 'parent'
+  );
+  const seenNotifKeys = new Set(
+    dbNotifications.map((n) => `${n.title.toLowerCase()}::${n.message.toLowerCase()}`)
+  );
+  const coordinatorNotifications = [
+    ...dbNotifications,
+    ...localCoordinatorNotifications.filter(
+      (n) => !seenNotifKeys.has(`${n.title.toLowerCase()}::${n.message.toLowerCase()}`)
+    )
+  ];
   const unreadCount = coordinatorNotifications.filter((n) => !n.read).length;
 
   return (
@@ -68,7 +133,10 @@ export default function CoordinatorDashboardRoute() {
           }}
           onContactCaregiver={() => router.push('/care')}
           onViewMedication={() => router.push('/care')}
-          onOpenNotifications={() => setNotificationsOpen(true)}
+          onOpenNotifications={() => {
+            fetchDbNotifications();
+            setNotificationsOpen(true);
+          }}
           unreadCount={unreadCount}
           currentScenario={context.currentScenario}
           onCheckInWithDad={context.sendCheckInRequest}
@@ -122,7 +190,16 @@ export default function CoordinatorDashboardRoute() {
           isOpen={notificationsOpen}
           onClose={() => setNotificationsOpen(false)}
           notifications={coordinatorNotifications}
-          onMarkRead={context.handleMarkRead}
+          onMarkRead={(nid) => {
+            setDbNotifications((prev) =>
+              prev.map((n) => (n.id === nid ? { ...n, read: true } : n))
+            );
+            context.handleMarkRead(nid);
+          }}
+          onDismiss={(nid) => {
+            setDbNotifications((prev) => prev.filter((n) => n.id !== nid));
+            context.handleDismissNotification(nid);
+          }}
           onNavigateScreen={(screen) => {
             if (screen === 'vitals_detail') {
               router.push('/(coordinator)/parent/dad');

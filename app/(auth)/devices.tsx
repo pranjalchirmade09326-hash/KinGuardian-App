@@ -1,6 +1,7 @@
 import { View, Text, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Heart, ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft } from 'lucide-react-native';
+import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
 import { WearableStoreSection } from '../../src/components/WearableStoreSection';
 import { useTheme } from '../../src/hooks/useTheme';
 
@@ -31,18 +32,7 @@ export default function DevicesStoreScreen() {
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
         >
           <ChevronLeft size={20} color="#007aff" />
-          <View
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              backgroundColor: '#007aff',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <Heart size={18} color="#ffffff" fill="#ffffff" />
-          </View>
+          <KinGuardianLogo size={34} borderRadius={10} />
           <Text style={{ fontSize: 18, fontWeight: '900', color: colors.text }}>KinGuardian</Text>
         </TouchableOpacity>
 

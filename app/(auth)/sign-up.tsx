@@ -11,9 +11,9 @@ import {
   KeyboardAvoidingView
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
 import {
-  Heart,
   ArrowLeft,
   Eye,
   EyeOff,
@@ -27,10 +27,12 @@ import { UserRole } from '../../src/types/auth';
 
 export default function SignUpScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ selectedPlan?: string }>();
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
   const isSmallMobile = width < 400;
   const { signUp, error: authError, clearError } = useAuth();
+  const selectedPlan = typeof params.selectedPlan === 'string' ? params.selectedPlan : null;
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -78,10 +80,13 @@ export default function SignUpScreen() {
     setIsSubmitting(false);
 
     if (result.success) {
-      if (role === 'coordinator') {
-        router.replace('/(coordinator)');
-      } else {
+      if (role === 'parent') {
         router.replace('/(parent)');
+      } else {
+        router.replace({
+          pathname: '/(auth)/welcome',
+          params: { role }
+        });
       }
     }
   };
@@ -146,9 +151,7 @@ export default function SignUpScreen() {
             <View className="w-7" />
           )}
           <View className="flex-row items-center gap-2">
-            <View className="w-7 h-7 rounded-lg bg-[#007aff] items-center justify-center">
-              <Heart size={16} color="#ffffff" />
-            </View>
+            <KinGuardianLogo size={28} borderRadius={8} />
             <Text className="text-base font-extrabold text-neutral-900">KinGuardian</Text>
           </View>
           <View className="w-7" />
@@ -174,6 +177,14 @@ export default function SignUpScreen() {
         <Text className="text-xs text-neutral-400 mt-1">
           Join KinGuardian to protect and coordinate health care for your loved ones.
         </Text>
+        {selectedPlan && (
+          <View className="mt-4 p-3 rounded-xl bg-blue-50 border border-blue-200">
+            <Text className="text-[11px] font-bold text-blue-700 uppercase tracking-wide">
+              Selected plan
+            </Text>
+            <Text className="text-xs font-semibold text-slate-700 mt-1">{selectedPlan}</Text>
+          </View>
+        )}
 
         {/* Error Feedback Banner */}
         {displayError && (
@@ -351,7 +362,9 @@ export default function SignUpScreen() {
             {isSubmitting ? (
               <ActivityIndicator color="#ffffff" size="small" />
             ) : (
-              <Text className="text-sm font-bold text-white">Create Account</Text>
+              <Text className="text-sm font-bold text-white">
+                {selectedPlan ? `Create Account & Continue` : 'Create Account'}
+              </Text>
             )}
           </TouchableOpacity>
         </View>

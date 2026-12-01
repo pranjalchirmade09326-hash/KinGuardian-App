@@ -55,6 +55,7 @@ export interface AuthContextType extends AuthState {
     email: string,
     password: string
   ) => Promise<{ success: boolean; user?: AuthUser; error?: string }>;
+  resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   signUp: (payload: SignUpPayload) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
   quickSignIn: (role: UserRole) => Promise<void>;

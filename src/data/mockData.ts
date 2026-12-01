@@ -738,10 +738,10 @@ export const CARE_NETWORK_TEAM = [
     id: 'c-1',
     name: 'Anjali Smith',
     role: 'Primary Proxy (Daughter)',
-    location: 'London, UK (BST)',
+    location: 'London, UK',
     avatar: USER_AVATAR,
     online: true,
-    timezoneOffset: 'BST (UTC+1)'
+    timezoneOffset: 'UK local time'
   },
   {
     id: 'c-2',

@@ -9,12 +9,14 @@ from typing import Optional
 
 from dotenv import load_dotenv
 
-# Load .env from cwd or server directory if present
-_env_path = Path.cwd() / ".env"
-if not _env_path.exists():
-    _env_path = Path(__file__).resolve().parent.parent / ".env"
-if _env_path.exists():
-    load_dotenv(dotenv_path=_env_path)
+# Load .env from cwd, server directory, or project root if present
+for _candidate in (
+    Path.cwd() / ".env",
+    Path(__file__).resolve().parent.parent / ".env",
+    Path(__file__).resolve().parent.parent.parent / ".env",
+):
+    if _candidate.exists():
+        load_dotenv(dotenv_path=_candidate, override=False)
 
 
 def parse_cors_origins(raw: str) -> tuple[list[str], bool]:

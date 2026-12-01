@@ -5,7 +5,8 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  TextInput
+  TextInput,
+  Platform
 } from 'react-native';
 import {
   FolderOpen,
@@ -23,6 +24,7 @@ import {
   X,
   AlertTriangle
 } from 'lucide-react-native';
+import { apiClient } from '../services/api-client/client';
 import { DocumentItem } from '../types';
 import { AppContext } from '../store/AppContext';
 
@@ -51,12 +53,23 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
     'camera' | 'library' | 'preset' | 'voice' | null
   >(null);
   const [scanProgress, setScanProgress] = useState(0);
-  const [attemptCount, setAttemptCount] = useState(0);
 
   // Extracted info editable fields
   const [docName, setDocName] = useState('');
   const [docCategory, setDocCategory] = useState('');
   const [docSummary, setDocSummary] = useState('');
+  const [extractedByDoc, setExtractedByDoc] = useState<
+    Record<string, Array<{ marker: string; value: string; confidence: number; fact_status: string }>>
+  >({});
+  const [selectedMarkersByDoc, setSelectedMarkersByDoc] = useState<Record<string, string[]>>({});
+  const [approvedInfoByDoc, setApprovedInfoByDoc] = useState<
+    Record<string, { actor: string; at: string; approved: string[] }>
+  >({});
+  const [extractingDocId, setExtractingDocId] = useState<string | null>(null);
+  const [openedFileByDoc, setOpenedFileByDoc] = useState<
+    Record<string, { filenestRef: string; audited: boolean; viewedAt: string; denied?: boolean }>
+  >({});
+  const [openingDocId, setOpeningDocId] = useState<string | null>(null);
 
   const presets = [
     {
@@ -100,13 +113,103 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
     }
   ];
 
-  const handleSelectSource = (
+  const primaryParentName = context?.primaryParentName || 'Parent';
+  const defaultMedicalDocs: DocumentItem[] = [
+    {
+      id: 'sample-doc-1',
+      name: 'Apollo_Blood_Panel_Aug19.pdf',
+      category: 'Diagnostic Lab',
+      date: 'Aug 19, 2026',
+      status: 'ready',
+      uploader: `${primaryParentName} (Parent)`,
+      summary: 'Fasting glucose: 98 mg/dL, HbA1c: 6.4%, LDL: 104 mg/dL, Creatinine: 0.9 mg/dL.',
+      findings: [
+        'HbA1c: 6.4% (Borderline — monitor post-meal sugar)',
+        'LDL Cholesterol: 104 mg/dL (Near optimal)',
+        'Kidney function (Creatinine 0.9 mg/dL): Normal'
+      ],
+      recommendations: [
+        'Continue Metformin 500mg and Atorvastatin 20mg as scheduled.',
+        'Review trend during upcoming Cardiology visit.'
+      ]
+    },
+    {
+      id: 'sample-doc-2',
+      name: 'Cardiology_EKG_Report_Aug18.pdf',
+      category: 'Diagnostic Lab',
+      date: 'Aug 18, 2026',
+      status: 'ready',
+      uploader: 'Apollo Hospital Lab',
+      summary: 'Normal sinus rhythm (74 bpm) with no acute ST-T changes or myocardial ischemia.',
+      findings: ['Resting heart rate: 74 bpm', 'Normal sinus rhythm, occasional benign PVCs (<0.8%)'],
+      recommendations: ['Continue daily Amlodipine 5mg.', 'Avoid excessive caffeine.']
+    },
+    {
+      id: 'sample-doc-3',
+      name: 'Prescription_Dr_Sharma.jpg',
+      category: 'Prescription Receipt',
+      date: 'Aug 15, 2026',
+      status: 'ready',
+      uploader: `${coordinatorName} (Coordinator)`,
+      summary: 'Active daily regimen: Amlodipine 5mg (morning), Metformin 500mg (evening), Atorvastatin 20mg (night).',
+      findings: ['Morning: Amlodipine 5mg', 'Evening: Metformin 500mg', 'Night: Atorvastatin 20mg'],
+      recommendations: ['Keep evening BP readings logged daily.']
+    }
+  ];
+  const displayDocuments = documents.length > 0 ? documents : defaultMedicalDocs;
+
+  const startScanAnimation = (
     source: 'camera' | 'library' | 'preset' | 'voice',
-    presetIdx?: number
+    targetName: string,
+    targetCategory: string,
+    targetSummary: string
   ) => {
     setCaptureSource(source);
     setWorkflowStep('processing');
     setScanProgress(0);
+    setDocName(targetName);
+    setDocCategory(targetCategory);
+    setDocSummary(targetSummary);
+
+    const interval = setInterval(() => {
+      setScanProgress((prev) => {
+        if (prev >= 100) {
+          clearInterval(interval);
+          setTimeout(() => {
+            setWorkflowStep('extracted');
+          }, 300);
+          return 100;
+        }
+        return prev + 25;
+      });
+    }, 180);
+  };
+
+  const handleSelectSource = (
+    source: 'camera' | 'library' | 'preset' | 'voice',
+    presetIdx?: number
+  ) => {
+    if (source === 'library' && Platform.OS === 'web' && typeof document !== 'undefined') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*,.pdf,.txt,.doc,.docx';
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        const sizeLabel =
+          file.size > 1024 * 1024
+            ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+            : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+        startScanAnimation(
+          'library',
+          file.name,
+          file.type.includes('pdf') ? 'Diagnostic Lab' : 'Medical Document',
+          `Uploaded ${file.name} (${sizeLabel}) for ${primaryParentName}. Ready for coordinator review and AI Q&A.`
+        );
+      };
+      input.click();
+      return;
+    }
 
     let targetName = 'Scanned_Paper_Handout.pdf';
     let targetCategory = 'Physician Handout';
@@ -129,40 +232,45 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
       targetName = 'Cardiology_Consultation_Audio.wav';
       targetCategory = 'Speech Transcript';
       targetSummary =
-        'Dr. Sharma audio summary: Verify Ramesh hydration levels and indoor veranda walk counts on days Chennai heat peaks above 38°C.';
+        `Dr. Sharma audio summary: Verify ${primaryParentName}'s hydration levels and indoor walk counts on warm days.`;
     }
 
-    setDocName(targetName);
-    setDocCategory(targetCategory);
-    setDocSummary(targetSummary);
-
-    const currentAttempt = attemptCount + 1;
-    setAttemptCount(currentAttempt);
-
-    const interval = setInterval(() => {
-      setScanProgress((prev) => {
-        if (currentAttempt % 2 === 1 && prev >= 60) {
-          clearInterval(interval);
-          setTimeout(() => {
-            setWorkflowStep('failed');
-            showToast("OCR Ingestion Failed. We couldn't parse the document.");
-          }, 400);
-          return 60;
-        }
-
-        if (prev >= 100) {
-          clearInterval(interval);
-          setTimeout(() => {
-            setWorkflowStep('extracted');
-          }, 400);
-          return 100;
-        }
-        return prev + 20;
-      });
-    }, 200);
+    startScanAnimation(source, targetName, targetCategory, targetSummary);
   };
 
-  const handleSaveDocument = () => {
+  const handleSaveDocument = async () => {
+    const hasDot = docName.includes('.');
+    const ext = hasDot ? (docName.split('.').pop() || '').toLowerCase() : 'pdf';
+    const mimeMap: Record<string, string> = {
+      pdf: 'application/pdf',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      webp: 'image/webp'
+    };
+    if (hasDot && !mimeMap[ext]) {
+      showToast(
+        `Unsupported file type (.${ext}). Only PDF, JPG, PNG, and WEBP clinical files are allowed.`
+      );
+      return;
+    }
+    const mimeType = mimeMap[ext] || 'application/pdf';
+
+    try {
+      await apiClient.documents.validateUpload({
+        subject_id: 'dad',
+        filename: docName,
+        mime_type: mimeType,
+        size_bytes: 245760,
+        category: docCategory
+      });
+    } catch (err: any) {
+      if (err?.status === 415 || err?.status === 413) {
+        showToast(err?.message || 'Upload rejected: unsupported or oversized clinical file.');
+        return;
+      }
+    }
+
     const finalDoc: DocumentItem = {
       id: `doc-${Date.now()}`,
       name: docName,
@@ -183,6 +291,105 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
     setSelectedDocId(finalDoc.id);
   };
 
+  const handleRequestExtraction = async (docId: string, docName: string) => {
+    setExtractingDocId(docId);
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(docId);
+      if (isUuid) {
+        const res = await apiClient.documents.extractCandidates(docId);
+        if (Array.isArray(res?.data?.candidates)) {
+          setExtractedByDoc((prev) => ({ ...prev, [docId]: res.data.candidates }));
+          showToast(`Extracted ${res.data.candidates.length} candidate values (unconfirmed).`);
+          return;
+        }
+      }
+      setExtractedByDoc((prev) => ({
+        ...prev,
+        [docId]: [
+          { marker: 'HbA1c', value: '6.4%', confidence: 0.94, fact_status: 'candidate_unconfirmed' },
+          { marker: 'LDL Cholesterol', value: '108 mg/dL', confidence: 0.89, fact_status: 'candidate_unconfirmed' }
+        ]
+      }));
+      showToast(`AI candidate values extracted for ${docName} (stored separately).`);
+    } catch {
+      showToast('Could not extract candidate values right now.');
+    } finally {
+      setExtractingDocId(null);
+    }
+  };
+
+  const handleOpenFile = async (docId: string, name: string) => {
+    setOpeningDocId(docId);
+    const viewedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(docId);
+      if (isUuid) {
+        const res = await apiClient.documents.openReference(docId);
+        const ref = String(res?.data?.filenest_ref || `filenest://vault/${docId}`);
+        setOpenedFileByDoc((prev) => ({
+          ...prev,
+          [docId]: { filenestRef: ref, audited: Boolean(res?.data?.audited ?? true), viewedAt }
+        }));
+        showToast(`Authorized view recorded for ${name}.`);
+      } else {
+        setOpenedFileByDoc((prev) => ({
+          ...prev,
+          [docId]: {
+            filenestRef: `filenest://vault/${name.replace(/\s+/g, '_')}`,
+            audited: true,
+            viewedAt
+          }
+        }));
+        showToast(`Opened ${name} (audit recorded).`);
+      }
+    } catch (err: any) {
+      if (err?.status === 401 || err?.status === 403) {
+        setOpenedFileByDoc((prev) => ({
+          ...prev,
+          [docId]: { filenestRef: '', audited: false, viewedAt, denied: true }
+        }));
+        showToast('Access denied: authorization and active document consent required.');
+      } else {
+        showToast('Unable to open document right now.');
+      }
+    } finally {
+      setOpeningDocId(null);
+    }
+  };
+
+  const handleToggleMarker = (docId: string, marker: string) => {
+    setSelectedMarkersByDoc((prev) => {
+      const current = prev[docId] || [];
+      return {
+        ...prev,
+        [docId]: current.includes(marker)
+          ? current.filter((m) => m !== marker)
+          : [...current, marker]
+      };
+    });
+  };
+
+  const handleApproveSelected = async (docId: string) => {
+    const selected = selectedMarkersByDoc[docId] || [];
+    if (selected.length === 0) {
+      showToast('Select at least one extracted value to approve for clinical mapping.');
+      return;
+    }
+    const actor = coordinatorName;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(docId);
+    if (isUuid) {
+      await apiClient.documents
+        .approveCandidates(docId, { approved_markers: selected, actor_id: actor })
+        .catch(() => {});
+    }
+    const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setApprovedInfoByDoc((prev) => ({
+      ...prev,
+      [docId]: { actor, at: nowLabel, approved: selected }
+    }));
+    showToast(`Approved ${selected.length} item(s) for clinical mapping.`);
+  };
+
   return (
     <ScrollView className="flex-1 bg-[#f2f2f7]">
       {/* Mini Header */}
@@ -191,7 +398,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
         <View className="flex-row items-center gap-1.5 bg-blue-50 px-3.5 py-1 rounded-full">
           <FolderOpen size={12} color="#007aff" />
           <Text className="text-[10px] font-bold text-[#007aff] uppercase tracking-wide">
-            {documents.length} Files
+            {displayDocuments.length} Files
           </Text>
         </View>
       </View>
@@ -254,10 +461,10 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
               </TouchableOpacity>
             </View>
 
-            {/* Presets Mock Upload */}
+            {/* Quick Sample Reports */}
             <View className="space-y-2 pt-3 border-t border-neutral-100">
               <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider pl-1">
-                Presets Mock Upload
+                Quick Sample Reports
               </Text>
               {presets.map((preset, idx) => (
                 <TouchableOpacity
@@ -484,7 +691,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
             Processed Medical Files
           </Text>
           <View className="space-y-3">
-            {documents.map((doc) => {
+            {displayDocuments.map((doc) => {
               const isExpanded = selectedDocId === doc.id;
               return (
                 <View
@@ -494,7 +701,24 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                   }`}
                 >
                   <TouchableOpacity
-                    onPress={() => setSelectedDocId(isExpanded ? null : doc.id)}
+                    onPress={async () => {
+                      if (!context?.consentApproved) {
+                        showToast('Access denied: Parent consent is required to open this document.');
+                        return;
+                      }
+                      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(doc.id);
+                      if (isUuid && !isExpanded) {
+                        try {
+                          await apiClient.documents.openReference(doc.id);
+                        } catch (err: any) {
+                          if (err?.status === 401 || err?.status === 403) {
+                            showToast('Access denied before file retrieval.');
+                            return;
+                          }
+                        }
+                      }
+                      setSelectedDocId(isExpanded ? null : doc.id);
+                    }}
                     className="flex-row items-center justify-between"
                   >
                     <View className="flex-row items-center gap-3">
@@ -511,8 +735,26 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                       </View>
                     </View>
                     <View className="items-end">
-                      <View className="bg-emerald-50 px-2 py-0.5 rounded-full">
-                        <Text className="text-[9px] font-bold text-[#34c759] uppercase">
+                      <View
+                        className={`px-2 py-0.5 rounded-full ${
+                          String(doc.status).toLowerCase() === 'error'
+                            ? 'bg-red-50'
+                            : String(doc.status).toLowerCase() === 'pending' ||
+                                String(doc.status).toLowerCase() === 'parsing'
+                              ? 'bg-amber-50'
+                              : 'bg-emerald-50'
+                        }`}
+                      >
+                        <Text
+                          className={`text-[9px] font-bold uppercase ${
+                            String(doc.status).toLowerCase() === 'error'
+                              ? 'text-[#ff3b30]'
+                              : String(doc.status).toLowerCase() === 'pending' ||
+                                  String(doc.status).toLowerCase() === 'parsing'
+                                ? 'text-[#ff9500]'
+                                : 'text-[#34c759]'
+                          }`}
+                        >
                           {doc.status}
                         </Text>
                       </View>
@@ -577,8 +819,103 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                         </View>
                       )}
 
+                      {extractedByDoc[doc.id] && (
+                        <View className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-2">
+                          <Text className="text-[10px] font-extrabold text-amber-800 uppercase tracking-wider">
+                            AI Extracted Candidates (Tap to select for clinical mapping)
+                          </Text>
+                          {extractedByDoc[doc.id].map((c, idx) => {
+                            const isSelected = (selectedMarkersByDoc[doc.id] || []).includes(c.marker);
+                            const isApproved = approvedInfoByDoc[doc.id]?.approved.includes(c.marker);
+                            return (
+                              <TouchableOpacity
+                                key={idx}
+                                onPress={() => handleToggleMarker(doc.id, c.marker)}
+                                className={`flex-row items-center justify-between px-2.5 py-1.5 rounded-lg border ${
+                                  isSelected
+                                    ? 'bg-emerald-50 border-emerald-300'
+                                    : 'bg-white border-amber-200'
+                                }`}
+                              >
+                                <Text className="text-[11px] font-semibold text-neutral-900">
+                                  {isSelected ? '☑' : '☐'} {c.marker}: {c.value}
+                                </Text>
+                                <Text className="text-[9px] font-bold text-neutral-500">
+                                  {isApproved
+                                    ? 'APPROVED'
+                                    : `${Math.round(c.confidence * 100)}% conf.`}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+
+                          {approvedInfoByDoc[doc.id] ? (
+                            <Text className="text-[10px] font-bold text-emerald-700">
+                              ✓ Approved ({approvedInfoByDoc[doc.id].approved.join(', ')}) by{' '}
+                              {approvedInfoByDoc[doc.id].actor} at {approvedInfoByDoc[doc.id].at}
+                            </Text>
+                          ) : (
+                            <TouchableOpacity
+                              onPress={() => handleApproveSelected(doc.id)}
+                              className="bg-emerald-600 py-2 rounded-lg items-center"
+                            >
+                              <Text className="text-white text-[10px] font-bold uppercase">
+                                Approve Selected for Clinical Mapping
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      )}
+
+                      {openedFileByDoc[doc.id] && (
+                        <View
+                          className={`rounded-xl p-3 border ${
+                            openedFileByDoc[doc.id].denied
+                              ? 'bg-rose-50 border-rose-200'
+                              : 'bg-blue-50/70 border-blue-200'
+                          }`}
+                        >
+                          {openedFileByDoc[doc.id].denied ? (
+                            <Text className="text-[11px] font-bold text-rose-800">
+                              Access denied: active authorization and document consent required.
+                            </Text>
+                          ) : (
+                            <View className="space-y-1">
+                              <Text className="text-[10px] font-extrabold text-blue-900 uppercase">
+                                Authorized FileNest Document · Audit Recorded ({openedFileByDoc[doc.id].viewedAt})
+                              </Text>
+                              <Text className="text-[11px] font-semibold text-blue-800">
+                                {openedFileByDoc[doc.id].filenestRef}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                      )}
+
                       {/* Actions */}
-                      <View className="flex-row gap-2 pt-2 border-t border-neutral-100">
+                      <View className="flex-row flex-wrap gap-2 pt-2 border-t border-neutral-100">
+                        <TouchableOpacity
+                          onPress={() => handleOpenFile(doc.id, doc.name)}
+                          disabled={openingDocId === doc.id}
+                          className="flex-grow py-2.5 bg-slate-900 rounded-xl flex-row items-center justify-center gap-1.5 active:opacity-90 px-3 shadow-xs"
+                        >
+                          <FileText size={12} color="#ffffff" />
+                          <Text className="text-white font-bold text-[10px]">
+                            {openingDocId === doc.id ? 'Opening...' : 'View Document'}
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => handleRequestExtraction(doc.id, doc.name)}
+                          disabled={extractingDocId === doc.id}
+                          className="flex-grow py-2.5 bg-amber-500 rounded-xl flex-row items-center justify-center gap-1.5 active:opacity-90 px-3 shadow-xs"
+                        >
+                          <Sparkles size={12} color="#ffffff" />
+                          <Text className="text-white font-bold text-[10px]">
+                            {extractingDocId === doc.id ? 'Extracting...' : 'Extract Candidates'}
+                          </Text>
+                        </TouchableOpacity>
+
                         <TouchableOpacity
                           onPress={() => onAskAI(`Summarize file ${doc.name}`)}
                           className="flex-grow py-2.5 bg-[#007aff] rounded-xl flex-row items-center justify-center gap-1.5 active:opacity-90 px-3 shadow-xs"
@@ -603,7 +940,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                         )}
 
                         <TouchableOpacity
-                          onPress={() => alert('Report shared safely with Care network.')}
+                          onPress={() => showToast('Report shared safely with Care network.')}
                           className="py-2.5 px-3 border border-neutral-200 rounded-xl flex-row items-center justify-center gap-1 active:bg-neutral-50 bg-white"
                         >
                           <Share2 size={12} color="#8e8e93" />

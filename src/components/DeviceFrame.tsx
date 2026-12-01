@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { AppContext } from '../store/AppContext';
 import { Wrench, X, MapPin } from 'lucide-react-native';
+import { CONFIG } from '../constants/config';
 
 interface DeviceFrameProps {
   children: React.ReactNode;
@@ -23,7 +24,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
   const context = useContext(AppContext);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [simControlsExpanded, setSimControlsExpanded] = useState(false);
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
   if (!context) return <View className="flex-1 bg-white">{children}</View>;
 
@@ -38,12 +39,13 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
   const extraElements = childrenArray.slice(2);
 
   const isWeb = Platform.OS === 'web';
+  const isProduction = CONFIG.environment === 'production';
 
   if (isWeb) {
     // On very small screens (actual mobile browser), fill full screen instead of showing device frame
     const isSmallScreen = screenWidth < 480;
-    // For the sim panel, only show if there's enough room
-    const showSimPanel = !isSmallScreen && screenWidth >= 900;
+    // 393x852 screen area plus the 12px bezel on each side, shrunk to fit short viewports
+    const frameHeight = Math.min(852 + 24, Math.max(screenHeight - 48, 480));
 
     return (
       <View
@@ -54,7 +56,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
           padding: isSmallScreen ? 0 : 24,
           justifyContent: 'center',
           alignItems: 'center',
-          gap: 32,
+          gap: isSmallScreen ? 0 : 32,
           minHeight: '100%' as any,
           width: '100%'
         }}
@@ -62,8 +64,8 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
         {/* Mock Mobile Device Frame */}
         <View
           style={{
-            width: isSmallScreen ? '100%' : 393,
-            height: isSmallScreen ? '100%' as any : 852,
+            width: isSmallScreen ? '100%' : 393 + 24,
+            height: isSmallScreen ? '100%' as any : frameHeight,
             borderRadius: isSmallScreen ? 0 : 48,
             borderWidth: isSmallScreen ? 0 : 12,
             borderColor: '#1e293b',
@@ -71,6 +73,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
             shadowColor: '#000',
             shadowOpacity: 0.5,
             shadowRadius: 40,
+            elevation: 24,
             overflow: 'hidden',
             flexShrink: 0,
             alignSelf: isSmallScreen ? 'stretch' : undefined,
@@ -82,36 +85,49 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
               barStyle="dark-content"
               backgroundColor={appMode === 'parent' ? '#fffbeb' : '#fdfbf7'}
             />
-            <KeyboardAvoidingView behavior="padding" style={{ flex: 1, position: 'relative' }}>
+            <KeyboardAvoidingView behavior={undefined} style={{ flex: 1, position: 'relative' }}>
               <View style={{ flex: 1 }} className={bgStyle}>{mainApp}</View>
 
+              {/* Global Toast Banner */}
+              {context.toastMessage && (
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: 14,
+                    left: 14,
+                    right: 14,
+                    zIndex: 999
+                  }}
+                >
+                  <View className="bg-slate-900/95 border border-slate-700 rounded-2xl px-4 py-3 shadow-xl flex-row items-center justify-center">
+                    <Text className="text-white text-xs font-bold text-center">
+                      {context.toastMessage}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
               {/* Developer Switcher Trigger */}
-              <TouchableOpacity
-                onPress={() => setSwitcherOpen(true)}
-                activeOpacity={0.7}
-                className="absolute bottom-24 right-4 z-30 w-8 h-8 rounded-full bg-slate-800/90 items-center justify-center shadow-lg border border-slate-700"
-              >
-                <Wrench size={13} color="#ffffff" />
-              </TouchableOpacity>
+              {!isProduction && (
+                <TouchableOpacity
+                  onPress={() => setSwitcherOpen(true)}
+                  activeOpacity={0.7}
+                  className="absolute bottom-24 right-4 z-30 w-8 h-8 rounded-full bg-slate-800/90 items-center justify-center shadow-lg border border-slate-700"
+                >
+                  <Wrench size={13} color="#ffffff" />
+                </TouchableOpacity>
+              )}
             </KeyboardAvoidingView>
           </SafeAreaView>
         </View>
-
-        {/* Desktop Simulator Controls Side Panel — only on large screens */}
-        {simControls && showSimPanel && (
-          <View className="w-[450px] h-[852px] bg-slate-900 rounded-[32px] border border-slate-800 overflow-hidden shadow-xl shrink-0">
-            <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 24 }}>
-              {simControls}
-            </ScrollView>
-          </View>
-        )}
 
         {/* Extra children / modals */}
         {extraElements}
 
         {/* Switcher Modal */}
         <Modal
-          visible={switcherOpen}
+          visible={!isProduction && switcherOpen}
           transparent={true}
           animationType="fade"
           onRequestClose={() => setSwitcherOpen(false)}
@@ -199,8 +215,28 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
       >
         <View className={`flex-1 ${bgStyle}`}>{mainApp}</View>
 
+        {/* Global Toast Banner (Native) */}
+        {context.toastMessage && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 14,
+              left: 14,
+              right: 14,
+              zIndex: 999
+            }}
+          >
+            <View className="bg-slate-900/95 border border-slate-700 rounded-2xl px-4 py-3 shadow-xl flex-row items-center justify-center">
+              <Text className="text-white text-xs font-bold text-center">
+                {context.toastMessage}
+              </Text>
+            </View>
+          </View>
+        )}
+
         {/* Collapsible Mobile Simulator Controls Panel */}
-        {simControls && (
+        {!isProduction && simControls && (
           <View className="bg-slate-900 border-t border-slate-800 shrink-0">
             <TouchableOpacity
               onPress={() => setSimControlsExpanded(!simControlsExpanded)}
@@ -220,17 +256,19 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
         )}
 
         {/* Hidden Developer Switcher Trigger - Small Wrench button absolute positioned bottom right */}
-        <TouchableOpacity
-          onPress={() => setSwitcherOpen(true)}
-          activeOpacity={0.7}
-          className="absolute bottom-24 right-4 z-30 w-8 h-8 rounded-full bg-slate-800/90 items-center justify-center shadow-lg border border-slate-700"
-        >
-          <Wrench size={13} color="#ffffff" />
-        </TouchableOpacity>
+        {!isProduction && (
+          <TouchableOpacity
+            onPress={() => setSwitcherOpen(true)}
+            activeOpacity={0.7}
+            className="absolute bottom-24 right-4 z-30 w-8 h-8 rounded-full bg-slate-800/90 items-center justify-center shadow-lg border border-slate-700"
+          >
+            <Wrench size={13} color="#ffffff" />
+          </TouchableOpacity>
+        )}
 
         {/* Switcher Modal */}
         <Modal
-          visible={switcherOpen}
+          visible={!isProduction && switcherOpen}
           transparent={true}
           animationType="fade"
           onRequestClose={() => setSwitcherOpen(false)}

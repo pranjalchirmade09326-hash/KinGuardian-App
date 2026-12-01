@@ -24,6 +24,7 @@ export default function GuardianMomentRoute() {
   const personId = id || 'dad';
   const isDad = personId === 'dad';
   const parentName = isDad ? context.primaryParentName : context.secondaryParentName;
+  const parentLabel = isDad ? 'Dad' : 'Mom';
   const parent = isDad
     ? context.familyMembers.find((p) => p.id === 'dad')
     : context.familyMembers.find((p) => p.id === 'mom');
@@ -73,7 +74,9 @@ export default function GuardianMomentRoute() {
                 Telemetry Shift
               </Text>
             </View>
-            <Text className="text-xl font-black text-[#121c2a]">Something changed with Dad</Text>
+            <Text className="text-xl font-black text-[#121c2a]">
+              Something changed with {parentLabel}
+            </Text>
             <Text className="text-xs text-[#708090] font-semibold leading-relaxed">
               “His activity has been below his usual level for five consecutive days.”
             </Text>
@@ -181,7 +184,9 @@ export default function GuardianMomentRoute() {
                   <Phone size={14} color="#2a14b4" fill="#2a14b4" />
                 </View>
                 <View className="space-y-0.5">
-                  <Text className="text-xs font-black text-slate-800">Check in with Dad</Text>
+                  <Text className="text-xs font-black text-slate-800">
+                    Check in with {parentLabel}
+                  </Text>
                   <Text className="text-[10px] text-slate-400 font-semibold">
                     Initiate a voice call or wellbeing check
                   </Text>

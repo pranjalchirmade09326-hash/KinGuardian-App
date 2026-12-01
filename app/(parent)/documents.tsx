@@ -24,7 +24,7 @@ export default function ParentDocumentsRoute() {
     context.showToast('Document scan uploaded. Ready to share.');
   };
 
-  const handleSend = () => {
+  const handleSend = async () => {
     let title = 'Health Paper';
     let summary = `Document shared by ${context.primaryParentName}.`;
     if (documentSource === 'camera') {
@@ -38,8 +38,8 @@ export default function ParentDocumentsRoute() {
       summary = 'Dad recorded doctor instructions voice note.';
     }
 
-    // Insert doc to state
-    context.handleUploadDocument({
+    // Insert doc to state & persist FileNest document_reference + coordinator notification
+    await context.handleUploadDocument({
       id: `doc-${Date.now()}`,
       name: title,
       category: 'Parent Upload',

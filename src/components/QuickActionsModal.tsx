@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, Modal, TextInput } from 'react-native';
+import React, { useState, useEffect, useContext } from 'react';
+import { View, Text, TouchableOpacity, TextInput } from 'react-native';
 import { X, Heart, Sparkles, MessageSquare, Upload, Activity, Calendar } from 'lucide-react-native';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
+import { validateBloodPressure } from '../utils/vitalsValidation';
+import { AppContext } from '../store/AppContext';
 
 const medSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -36,13 +38,16 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
   onAddAppointmentSuccess,
   initialTab = 'menu'
 }) => {
+  const context = useContext(AppContext);
+  const primaryParentName = context?.primaryParentName || 'Parent';
   const [subAction, setSubAction] = useState<
     'menu' | 'log_bp' | 'add_med' | 'add_context' | 'add_appt'
   >('menu');
   const [systolic, setSystolic] = useState('');
   const [diastolic, setDiastolic] = useState('');
-  const [medPerson] = useState('Dad (Ramesh)');
+  const medPerson = primaryParentName;
   const [contextNote, setContextNote] = useState('');
+  const [bpError, setBpError] = useState<string | null>(null);
 
   // Appointment states
   const [apptSpecialty, setApptSpecialty] = useState('');
@@ -68,15 +73,20 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
   });
 
   const handleLogVital = () => {
-    const sys = parseInt(systolic);
-    const dia = parseInt(diastolic);
-    if (sys && dia) {
-      onLogVitalSuccess({ systolic: sys, diastolic: dia, note: 'Quick Actions Ingest' });
-      setSystolic('');
-      setDiastolic('');
-      setSubAction('menu');
-      onClose();
+    const sys = systolic.trim() ? Number(systolic.trim()) : NaN;
+    const dia = diastolic.trim() ? Number(diastolic.trim()) : NaN;
+    const bpCheck = validateBloodPressure(sys, dia);
+    if (!bpCheck.valid) {
+      setBpError(bpCheck.error);
+      return;
     }
+
+    onLogVitalSuccess({ systolic: sys, diastolic: dia, note: 'Quick Actions Ingest' });
+    setSystolic('');
+    setDiastolic('');
+    setBpError(null);
+    setSubAction('menu');
+    onClose();
   };
 
   const handleAddMed = (data: { name: string; dosage: string }) => {
@@ -112,10 +122,25 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
     }
   };
 
+  if (!isOpen) return null;
+
   return (
-    <Modal visible={isOpen} animationType="slide" transparent={true} onRequestClose={onClose}>
-      <View className="flex-1 bg-black/50 justify-end">
-        <View className="bg-white rounded-t-[28px] p-6 pt-3 space-y-4 shadow-xl">
+    <View
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 50,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'flex-end'
+      }}
+    >
+      <View
+        style={{ maxHeight: '88%', width: '100%' }}
+        className="bg-white rounded-t-[28px] p-4 sm:p-5 pt-3 space-y-3 shadow-xl overflow-hidden"
+      >
           {/* iOS Grabber Handle */}
           <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
 
@@ -237,7 +262,13 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
               <View className="flex-row gap-3">
                 <TextInput
                   value={systolic}
-                  onChangeText={setSystolic}
+                  onChangeText={(value) => {
+                    if (bpError) {
+                      setBpError(null);
+                    }
+                    setSystolic(value.replace(/[^0-9]/g, ''));
+                  }}
+                  maxLength={3}
                   placeholder="Systolic (120)"
                   placeholderTextColor="#8e8e93"
                   keyboardType="numeric"
@@ -245,13 +276,20 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
                 />
                 <TextInput
                   value={diastolic}
-                  onChangeText={setDiastolic}
+                  onChangeText={(value) => {
+                    if (bpError) {
+                      setBpError(null);
+                    }
+                    setDiastolic(value.replace(/[^0-9]/g, ''));
+                  }}
+                  maxLength={3}
                   placeholder="Diastolic (80)"
                   placeholderTextColor="#8e8e93"
                   keyboardType="numeric"
                   className="flex-1 bg-neutral-50 border border-neutral-200 p-3.5 rounded-xl text-sm"
                 />
               </View>
+              {bpError && <Text className="text-[11px] text-red-600 font-semibold">{bpError}</Text>}
               <TouchableOpacity
                 onPress={handleLogVital}
                 className="w-full py-4.5 bg-[#ff3b30] rounded-2xl items-center justify-center active:opacity-90"
@@ -370,7 +408,7 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
               <TextInput
                 value={contextNote}
                 onChangeText={setContextNote}
-                placeholder="e.g. Checked Ramesh sir, took walk inside verandas today."
+                placeholder={`e.g. Checked ${primaryParentName}, took walk inside verandas today.`}
                 placeholderTextColor="#8e8e93"
                 multiline
                 className="w-full bg-neutral-50 border border-neutral-200 p-3.5 rounded-xl text-sm text-neutral-800 h-20"
@@ -383,8 +421,7 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
               </TouchableOpacity>
             </View>
           )}
-        </View>
       </View>
-    </Modal>
+    </View>
   );
 };

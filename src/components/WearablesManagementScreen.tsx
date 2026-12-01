@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -46,13 +46,15 @@ export interface WearableDeviceItem {
 
 interface WearablesManagementScreenProps {
   personId?: string;
+  subjectId?: string;
   parentName?: string;
   onBack: () => void;
 }
 
 export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps> = ({
   personId: _personId = 'dad',
-  parentName = 'Ramesh Sharma (Dad)',
+  subjectId,
+  parentName = 'Parent',
   onBack
 }) => {
   const [devices, setDevices] = useState<WearableDeviceItem[]>([
@@ -126,14 +128,68 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
   const [connectModalDevice, setConnectModalDevice] = useState<WearableDeviceItem | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [syncingDeviceId, setSyncingDeviceId] = useState<string | null>(null);
+  const [staleIssue, setStaleIssue] = useState(false);
+  const [staleHours, setStaleHours] = useState<number>(14);
+  const [normalizedActivity, setNormalizedActivity] = useState<{
+    steps: number;
+    activeMinutes: number;
+    heartRateBpm: number;
+    sleepHours: number;
+    provider: string;
+    contributingSources?: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!subjectId || !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(subjectId)) return;
+    import('../services/api-client/client')
+      .then(({ apiClient }) => apiClient.subjects.getWearableLatest(subjectId))
+      .then((res) => {
+        if (res?.is_stale) {
+          setStaleIssue(true);
+          if (typeof res.stale_hours === 'number') setStaleHours(res.stale_hours);
+        }
+      })
+      .catch(() => {});
+    import('../services/WearableDataGateway')
+      .then(({ WearableDataGateway }) => WearableDataGateway.getRecentActivity(subjectId))
+      .then((list) => {
+        if (list.length > 0) {
+          setNormalizedActivity(list[0]);
+        }
+      })
+      .catch(() => {});
+  }, [subjectId]);
+
+  const handleSimulateStaleSync = async () => {
+    setStaleIssue(true);
+    setStaleHours(14);
+    setDevices((prev) =>
+      prev.map((d, idx) =>
+        idx === 0 ? { ...d, status: 'error', lastSyncedText: 'Last synced 14 hours ago (Stale)' } : d
+      )
+    );
+    if (subjectId && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(subjectId)) {
+      const { apiClient } = await import('../services/api-client/client');
+      await apiClient.subjects.checkWearableStale(subjectId, true).catch(() => {});
+    }
+  };
 
   // ACTION 1: Connect / Reconnect Flow
   const handleInitiateConnect = (device: WearableDeviceItem) => {
     setConnectModalDevice(device);
   };
 
-  const handleConfirmOAuthConnect = (device: WearableDeviceItem) => {
+  const handleConfirmOAuthConnect = async (device: WearableDeviceItem) => {
     setIsConnecting(true);
+    if (subjectId && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(subjectId)) {
+      const { apiClient } = await import('../services/api-client/client');
+      await apiClient.subjects
+        .connectWearable(subjectId, {
+          provider: device.provider,
+          scopes: ['activity', 'sleep', 'heart_rate']
+        })
+        .catch(() => {});
+    }
     setTimeout(() => {
       setDevices((prev) =>
         prev.map((d) =>
@@ -142,14 +198,7 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
                 ...d,
                 status: 'connected',
                 lastSyncedText: 'Last synced just now',
-                batteryLevel: 85,
-                permissions: {
-                  activity: true,
-                  sleep: true,
-                  heartRate: true,
-                  bloodOxygen: true,
-                  workouts: true
-                }
+                batteryLevel: 100
               }
             : d
         )
@@ -157,10 +206,10 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
       setIsConnecting(false);
       setConnectModalDevice(null);
       Alert.alert(
-        'Wearable Connected',
-        `Successfully connected ${device.name} via Open Wearables gateway. Data telemetry will now synchronize in real-time.`
+        'Device Connected',
+        `${device.name} is now connected via Open Wearables (last-sync active).`
       );
-    }, 1200);
+    }, 900);
   };
 
   // ACTION 2: Sync / Reconnect
@@ -192,7 +241,13 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
         {
           text: 'Disconnect',
           style: 'destructive',
-          onPress: () => {
+          onPress: async () => {
+            if (subjectId && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(subjectId)) {
+              const { apiClient } = await import('../services/api-client/client');
+              await apiClient.subjects
+                .disconnectWearable(subjectId, device.provider)
+                .catch(() => {});
+            }
             setDevices((prev) =>
               prev.map((d) =>
                 d.id === device.id
@@ -231,6 +286,43 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
 
   return (
     <ScrollView className="flex-1 bg-[#f8f9ff]">
+      {staleIssue && (
+        <View className="mx-5 mt-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-1.5">
+          <Text className="text-[10px] font-extrabold text-amber-800 uppercase tracking-wider">
+            Data Availability Issue (Not a Health-Change Alert)
+          </Text>
+          <Text className="text-xs font-semibold text-amber-950 leading-relaxed">
+            {parentName}'s wearable data is stale (last sync {staleHours}h ago). No health trend
+            change detected — this is not a health alert.
+          </Text>
+        </View>
+      )}
+      {normalizedActivity && (
+        <View className="mx-5 mt-3 bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-1">
+          <Text className="text-[10px] font-extrabold text-[#2a14b4] uppercase tracking-wider">
+            Normalized Activity (WearableDataGateway • Primary: {normalizedActivity.provider})
+          </Text>
+          <Text className="text-xs font-bold text-slate-800">
+            {normalizedActivity.steps.toLocaleString()} steps • {normalizedActivity.activeMinutes} min active •{' '}
+            {normalizedActivity.heartRateBpm} bpm • {normalizedActivity.sleepHours}h sleep
+          </Text>
+          <Text className="text-[10px] font-semibold text-indigo-700">
+            Source provenance:{' '}
+            {normalizedActivity.contributingSources?.join(', ') || normalizedActivity.provider} (no
+            double counting)
+          </Text>
+        </View>
+      )}
+      <View className="px-5 pt-3">
+        <TouchableOpacity
+          onPress={handleSimulateStaleSync}
+          className="bg-white border border-neutral-200 rounded-xl py-2 px-3 self-start"
+        >
+          <Text className="text-[11px] font-bold text-neutral-700">
+            Check / Simulate Stale Sync (14h+)
+          </Text>
+        </TouchableOpacity>
+      </View>
       {/* Top App Header */}
       <View className="bg-white border-b border-slate-200 px-5 pt-4 pb-4">
         {/* Navigation Breadcrumb Bar */}

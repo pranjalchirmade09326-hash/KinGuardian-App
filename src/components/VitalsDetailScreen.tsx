@@ -15,6 +15,7 @@ import {
 import Svg, { Path, Circle, Line, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 import { AppContext } from '../store/AppContext';
+import { validateBloodPressure, validateGlucose } from '../utils/vitalsValidation';
 
 interface VitalsDetailScreenProps {
   personId: string;
@@ -38,9 +39,102 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
   const [diastolicInput, setDiastolicInput] = useState('');
   const [glucoseInput, setGlucoseInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
+  const [bpError, setBpError] = useState<string | null>(null);
   const [chartRange, setChartRange] = useState<'7d' | '30d'>('7d');
 
   if (!context) return null;
+
+  const matchedPerson = context.people.find((p) => p.id === personId);
+  const isMom =
+    personId === 'mom' ||
+    (matchedPerson?.relationship || '').toLowerCase().includes('mother');
+  const fallbackPersonKey = isMom ? 'mom' : 'dad';
+
+  const personMeds = context.medications.filter(
+    (m) => m.personId === personId || m.personId === fallbackPersonKey
+  );
+  const displayMeds =
+    personMeds.length > 0
+      ? personMeds
+      : isMom
+        ? [
+            { id: 'mock-m1', personId, name: 'Metformin', dose: '500 mg', frequency: 'Daily Morning', scheduledTime: '8:00 AM', status: 'taken' },
+            { id: 'mock-m2', personId, name: 'Amlodipine', dose: '5 mg', frequency: 'Daily Morning', scheduledTime: '8:00 AM', status: 'taken' },
+            { id: 'mock-m3', personId, name: 'Calcium + Vitamin D3', dose: '500 mg', frequency: 'Daily Evening', scheduledTime: '9:00 PM', status: 'upcoming' }
+          ]
+        : [
+            { id: 'mock-m1', personId, name: 'Amlodipine', dose: '5 mg', frequency: 'Daily Morning', scheduledTime: '8:00 AM', status: 'taken' },
+            { id: 'mock-m2', personId, name: 'Atorvastatin', dose: '20 mg', frequency: 'Daily Evening', scheduledTime: '8:00 PM', status: 'upcoming' },
+            { id: 'mock-m3', personId, name: 'Metformin', dose: '500 mg', frequency: 'Daily Morning', scheduledTime: '8:00 AM', status: 'taken' }
+          ];
+
+  const personAppts = context.appointments.filter(
+    (a) => a.personId === personId || a.personId === fallbackPersonKey
+  );
+  const displayAppts =
+    personAppts.length > 0
+      ? personAppts
+      : [
+          {
+            id: 'mock-a1',
+            personId,
+            specialty: isMom ? 'Endocrinology' : 'Cardiology',
+            doctorName: isMom ? 'Dr. Meera Nair' : 'Dr. Sharma',
+            location: 'Apollo Hospital Chennai',
+            date: 'Tomorrow',
+            time: isMom ? '11:00 AM IST' : '4:00 PM IST'
+          }
+        ];
+
+  const personEvents = context.healthEvents.filter(
+    (r) => r.personId === personId || r.personId === fallbackPersonKey
+  );
+  const displayEvents =
+    personEvents.length > 0
+      ? personEvents.slice(0, 3)
+      : [
+          {
+            id: 'mock-e1',
+            personId,
+            title: isMom ? 'Morning Fasting Sugar Check' : 'Blood Pressure Check-in',
+            subtitle: isMom ? '104 mg/dL · Within normal range' : '138/88 mmHg · Logged via Omron Monitor',
+            date: 'Today · 8:30 AM'
+          },
+          {
+            id: 'mock-e2',
+            personId,
+            title: 'Medication Adherence Confirmed',
+            subtitle: isMom ? 'Metformin 500 mg taken on time' : 'Amlodipine 5 mg taken on time',
+            date: 'Today · 8:05 AM'
+          },
+          {
+            id: 'mock-e3',
+            personId,
+            title: 'Wearable Activity Sync',
+            subtitle: '3,420 steps · Resting HR 72 bpm',
+            date: 'Yesterday · 9:00 PM'
+          }
+        ];
+
+  const personInsights = context.aiInsights.filter(
+    (i) => i.personId === personId || i.personId === fallbackPersonKey
+  );
+  const displayInsights =
+    personInsights.length > 0
+      ? personInsights
+      : [
+          {
+            id: 'mock-i1',
+            personId,
+            title: isMom
+              ? 'Steady Glycemic & Morning Routine Pattern'
+              : 'Mild Afternoon Step Dip During Heat Advisory',
+            summary: isMom
+              ? 'Morning medication adherence is 98% over the last 7 days with stable fasting glucose readings.'
+              : 'Midday step count dipped ~35% during 39°C Chennai afternoon peaks while evening BP stayed stable.',
+            sources: ['Wearable Telemetry', 'Medication Log', 'FHIR R4']
+          }
+        ];
 
   const parent =
     context.familyMembers.find(
@@ -86,21 +180,30 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
 
   const handleLogVital = () => {
     if (isDad) {
-      const sys = parseInt(systolicInput);
-      const dia = parseInt(diastolicInput);
-      if (sys && dia) {
-        onLogBP({ systolic: sys, diastolic: dia, note: noteInput });
-        setSystolicInput('');
-        setDiastolicInput('');
-        setNoteInput('');
+      const sys = systolicInput.trim() ? Number(systolicInput.trim()) : NaN;
+      const dia = diastolicInput.trim() ? Number(diastolicInput.trim()) : NaN;
+      const bpCheck = validateBloodPressure(sys, dia);
+      if (!bpCheck.valid) {
+        setBpError(bpCheck.error);
+        return;
       }
+
+      onLogBP({ systolic: sys, diastolic: dia, note: noteInput });
+      setSystolicInput('');
+      setDiastolicInput('');
+      setNoteInput('');
+      setBpError(null);
     } else {
-      const glu = parseInt(glucoseInput);
-      if (glu) {
-        onLogGlucose(glu, noteInput);
-        setGlucoseInput('');
-        setNoteInput('');
+      const glu = glucoseInput.trim() ? Number(glucoseInput.trim()) : NaN;
+      const gluCheck = validateGlucose(glu);
+      if (!gluCheck.valid) {
+        setBpError(gluCheck.error);
+        return;
       }
+      onLogGlucose(glu, noteInput);
+      setGlucoseInput('');
+      setNoteInput('');
+      setBpError(null);
     }
   };
 
@@ -360,9 +463,7 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
             Medications
           </Text>
           <View className="bg-white border border-[#e2dfd9] rounded-3xl p-4.5 shadow-sm space-y-3">
-            {context.medications
-              .filter((m) => m.personId === personId)
-              .map((m) => (
+            {displayMeds.map((m) => (
                 <View
                   key={m.id}
                   className="flex-row items-center justify-between py-2 border-b border-slate-50 last:border-0 last:pb-0"
@@ -400,9 +501,7 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
             Appointments
           </Text>
           <View className="bg-white border border-[#e2dfd9] rounded-3xl p-4.5 shadow-sm space-y-3">
-            {context.appointments
-              .filter((a) => a.personId === personId)
-              .map((a) => (
+            {displayAppts.map((a) => (
                 <View key={a.id} className="flex-row items-start justify-between py-2">
                   <View className="flex-row items-start gap-3">
                     <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
@@ -429,10 +528,7 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
             Recent activity
           </Text>
           <View className="bg-white border border-[#e2dfd9] rounded-3xl p-4.5 shadow-sm space-y-4">
-            {context.healthEvents
-              .filter((r) => r.personId === personId)
-              .slice(0, 3)
-              .map((rec) => (
+            {displayEvents.map((rec) => (
                 <View key={rec.id} className="flex-row items-start gap-3">
                   <View className="w-2.5 h-2.5 rounded-full bg-[#2a14b4] mt-1.5 shrink-0" />
                   <View className="flex-1 space-y-0.5">
@@ -451,9 +547,7 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
             AI Insights
           </Text>
           <View className="bg-white border border-[#e2dfd9] rounded-3xl p-4.5 shadow-sm space-y-3">
-            {context.aiInsights
-              .filter((i) => i.personId === personId)
-              .map((insight) => (
+            {displayInsights.map((insight) => (
                 <View key={insight.id} className="space-y-1.5">
                   <View className="flex-row items-center gap-2">
                     <Sparkles size={14} color="#2a14b4" fill="#2a14b4" />
@@ -556,28 +650,45 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
 
           <View className="space-y-4">
             {isDad ? (
-              <View className="flex-row gap-3.5">
-                <View className="flex-1 space-y-1.5">
-                  <Text className="text-[10px] font-bold text-[#777586] uppercase">Systolic</Text>
-                  <TextInput
-                    value={systolicInput}
-                    onChangeText={setSystolicInput}
-                    placeholder="120"
-                    keyboardType="numeric"
-                    className="w-full bg-[#fbfaf7] border border-slate-100 rounded-xl px-4 py-3.5 text-xs text-slate-800"
-                  />
+              <>
+                <View className="flex-row gap-3.5">
+                  <View className="flex-1 space-y-1.5">
+                    <Text className="text-[10px] font-bold text-[#777586] uppercase">Systolic</Text>
+                    <TextInput
+                      value={systolicInput}
+                      onChangeText={(value) => {
+                        if (bpError) {
+                          setBpError(null);
+                        }
+                        setSystolicInput(value.replace(/[^0-9]/g, ''));
+                      }}
+                      maxLength={3}
+                      placeholder="120"
+                      keyboardType="numeric"
+                      className="w-full bg-[#fbfaf7] border border-slate-100 rounded-xl px-4 py-3.5 text-xs text-slate-800"
+                    />
+                  </View>
+                  <View className="flex-1 space-y-1.5">
+                    <Text className="text-[10px] font-bold text-[#777586] uppercase">Diastolic</Text>
+                    <TextInput
+                      value={diastolicInput}
+                      onChangeText={(value) => {
+                        if (bpError) {
+                          setBpError(null);
+                        }
+                        setDiastolicInput(value.replace(/[^0-9]/g, ''));
+                      }}
+                      maxLength={3}
+                      placeholder="80"
+                      keyboardType="numeric"
+                      className="w-full bg-[#fbfaf7] border border-slate-100 rounded-xl px-4 py-3.5 text-xs text-slate-800"
+                    />
+                  </View>
                 </View>
-                <View className="flex-1 space-y-1.5">
-                  <Text className="text-[10px] font-bold text-[#777586] uppercase">Diastolic</Text>
-                  <TextInput
-                    value={diastolicInput}
-                    onChangeText={setDiastolicInput}
-                    placeholder="80"
-                    keyboardType="numeric"
-                    className="w-full bg-[#fbfaf7] border border-slate-100 rounded-xl px-4 py-3.5 text-xs text-slate-800"
-                  />
-                </View>
-              </View>
+                {bpError && (
+                  <Text className="text-[11px] text-red-600 font-semibold">{bpError}</Text>
+                )}
+              </>
             ) : (
               <View className="space-y-1.5">
                 <Text className="text-[10px] font-bold text-[#777586] uppercase">
@@ -585,11 +696,18 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
                 </Text>
                 <TextInput
                   value={glucoseInput}
-                  onChangeText={setGlucoseInput}
+                  onChangeText={(value) => {
+                    if (bpError) setBpError(null);
+                    setGlucoseInput(value.replace(/[^0-9]/g, ''));
+                  }}
+                  maxLength={3}
                   placeholder="95"
                   keyboardType="numeric"
                   className="w-full bg-[#fbfaf7] border border-slate-100 rounded-xl px-4 py-3.5 text-xs text-slate-800"
                 />
+                {bpError && (
+                  <Text className="text-[11px] text-red-600 font-semibold">{bpError}</Text>
+                )}
               </View>
             )}
 
