@@ -52,13 +52,14 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
         style={{
           flex: 1,
           flexDirection: isSmallScreen ? 'column' : 'row',
-          backgroundColor: isSmallScreen ? '#000000' : '#020617',
+          backgroundColor: isSmallScreen ? (appMode === 'parent' ? '#fffbeb' : '#fdfbf7') : '#020617',
           padding: isSmallScreen ? 0 : 24,
           justifyContent: 'center',
           alignItems: 'center',
           gap: isSmallScreen ? 0 : 32,
           minHeight: '100%' as any,
-          width: '100%'
+          width: '100%',
+          overflow: 'hidden'
         }}
       >
         {/* Mock Mobile Device Frame */}
@@ -108,8 +109,8 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
                 </View>
               )}
 
-              {/* Developer Switcher Trigger */}
-              {!isProduction && (
+              {/* Developer Switcher Trigger (demo accounts only) */}
+              {!isProduction && context.isDemoAccount && (
                 <TouchableOpacity
                   onPress={() => setSwitcherOpen(true)}
                   activeOpacity={0.7}

@@ -486,20 +486,22 @@ export const CareView: React.FC<CareViewProps> = ({
       ? dbDadMeds
       : ctxDadMeds.length > 0
         ? ctxDadMeds
-        : [
-            {
-              name: 'Amlodipine',
-              dose: '5 mg',
-              time: '8:00 AM',
-              status: 'Upcoming'
-            },
-            {
-              name: 'Atorvastatin',
-              dose: '20 mg',
-              time: '8:00 PM',
-              status: isAtorvastatinTaken ? 'Taken' : 'Upcoming'
-            }
-          ];
+        : context.isDemoAccount
+          ? [
+              {
+                name: 'Amlodipine',
+                dose: '5 mg',
+                time: '8:00 AM',
+                status: 'Upcoming'
+              },
+              {
+                name: 'Atorvastatin',
+                dose: '20 mg',
+                time: '8:00 PM',
+                status: isAtorvastatinTaken ? 'Taken' : 'Upcoming'
+              }
+            ]
+          : [];
 
   const ctxMomMeds = context.medications
     .filter((m) => m.personId === 'mom')
@@ -810,15 +812,23 @@ export const CareView: React.FC<CareViewProps> = ({
                     </Text>
                   </View>
                 </View>
-                <View
-                  className={`px-2.5 py-0.5 rounded-full ${med.status.includes('Taken') ? 'bg-emerald-50' : 'bg-neutral-100'}`}
+                <TouchableOpacity
+                  onPress={() => {
+                    const isCurrentlyTaken = med.status.includes('Taken');
+                    const medId = med.name.toLowerCase().includes('atorvastatin')
+                      ? 'rec-5'
+                      : `med-${med.name.toLowerCase().replace(/\s+/g, '-')}`;
+                    context.handleConfirmMedication(medId, med.name, !isCurrentlyTaken);
+                  }}
+                  activeOpacity={0.75}
+                  className={`px-3 py-1.5 rounded-full ${med.status.includes('Taken') ? 'bg-emerald-50 border border-emerald-200' : 'bg-blue-50 border border-blue-200'}`}
                 >
                   <Text
-                    className={`text-[8px] font-bold ${med.status.includes('Taken') ? 'text-[#34c759]' : 'text-neutral-500'}`}
+                    className={`text-[9px] font-bold ${med.status.includes('Taken') ? 'text-[#34c759]' : 'text-[#007aff]'}`}
                   >
-                    {med.status.includes('Taken') ? '✓ Taken' : med.status}
+                    {med.status.includes('Taken') ? '✓ Taken' : 'Mark Taken'}
                   </Text>
-                </View>
+                </TouchableOpacity>
               </View>
             ))}
 
@@ -884,15 +894,23 @@ export const CareView: React.FC<CareViewProps> = ({
                     </Text>
                   </View>
                 </View>
-                <View
-                  className={`px-2.5 py-0.5 rounded-full ${med.status.includes('Taken') ? 'bg-emerald-50' : 'bg-neutral-100'}`}
+                <TouchableOpacity
+                  onPress={() => {
+                    const isCurrentlyTaken = med.status.includes('Taken');
+                    const medId = med.name.toLowerCase().includes('atorvastatin')
+                      ? 'rec-5'
+                      : `med-${med.name.toLowerCase().replace(/\s+/g, '-')}`;
+                    context.handleConfirmMedication(medId, med.name, !isCurrentlyTaken);
+                  }}
+                  activeOpacity={0.75}
+                  className={`px-3 py-1.5 rounded-full ${med.status.includes('Taken') ? 'bg-emerald-50 border border-emerald-200' : 'bg-blue-50 border border-blue-200'}`}
                 >
                   <Text
-                    className={`text-[8px] font-bold ${med.status.includes('Taken') ? 'text-[#34c759]' : 'text-neutral-500'}`}
+                    className={`text-[9px] font-bold ${med.status.includes('Taken') ? 'text-[#34c759]' : 'text-[#007aff]'}`}
                   >
-                    {med.status.includes('Taken') ? '✓ Taken' : med.status}
+                    {med.status.includes('Taken') ? '✓ Taken' : 'Mark Taken'}
                   </Text>
-                </View>
+                </TouchableOpacity>
               </View>
             ))}
 

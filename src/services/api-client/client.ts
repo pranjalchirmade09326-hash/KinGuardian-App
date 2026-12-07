@@ -171,9 +171,14 @@ export class DrGodlyApiClient {
   };
 
   public readonly families = {
-    list: () => this.request<ApiResponse<Array<{ id: string; name: string }>>>('GET', '/api/v1/families'),
+    list: () =>
+      this.request<
+        ApiResponse<Array<{ id: string; name: string; invite_code?: string; coordinator_name?: string }>>
+      >('GET', '/api/v1/families'),
     create: (name: string, primaryCoordinatorProfileId?: string) =>
-      this.request<ApiResponse<{ id: string; name: string; membership?: any }>>(
+      this.request<
+        ApiResponse<{ id: string; name: string; invite_code?: string; membership?: any }>
+      >(
         'POST',
         '/api/v1/families',
         {
@@ -183,6 +188,15 @@ export class DrGodlyApiClient {
           }
         }
       ),
+    joinByCode: (code: string) =>
+      this.request<
+        ApiResponse<{
+          family: { id: string; name: string; invite_code?: string; coordinator_name?: string };
+          subjects: any[];
+          subject_id?: string | null;
+          coordinator_name?: string | null;
+        }>
+      >('POST', '/api/v1/families/join-by-code', { body: { code } }),
     getDashboard: (familyId: UUID) =>
       this.request<any>('GET', `/api/v1/families/${familyId}/dashboard`),
     getHome: (familyId: UUID) => this.request<any>('GET', `/api/v1/families/${familyId}/home`),
@@ -743,6 +757,7 @@ export class DrGodlyApiClient {
       language?: string;
       subjectId?: string;
       conversationId?: string;
+      careContext?: string;
     }) => this.request<ApiResponse<any>>('POST', '/api/v1/ai/ask', { body: payload }),
 
     stt: (payload: {

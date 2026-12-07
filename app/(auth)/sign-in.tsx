@@ -159,9 +159,12 @@ export default function SignInScreen() {
                   setEmail(text);
                   if (validationError) setValidationError(null);
                 }}
-                placeholder="anjali@kinguardian.com"
+                placeholder="you@example.com"
                 placeholderTextColor="#a3a3a3"
                 keyboardType="email-address"
+                inputMode="email"
+                autoComplete="email"
+                textContentType="emailAddress"
                 autoCapitalize="none"
                 autoCorrect={false}
                 className="text-sm text-neutral-900"
@@ -181,6 +184,8 @@ export default function SignInScreen() {
                 placeholder="Enter your password"
                 placeholderTextColor="#a3a3a3"
                 secureTextEntry={!showPassword}
+                autoComplete="current-password"
+                textContentType="password"
                 autoCapitalize="none"
                 autoCorrect={false}
                 className="flex-1 text-sm text-neutral-900 mr-2"

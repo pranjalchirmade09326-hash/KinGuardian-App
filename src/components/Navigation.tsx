@@ -59,10 +59,13 @@ export const BottomNavBar: React.FC<NavigationProps> = ({
       <TouchableOpacity
         onPress={onOpenAskAI}
         activeOpacity={0.85}
-        className="items-center justify-center min-w-[62px] -top-3"
+        className="items-center justify-center min-w-[60px] -top-2.5"
       >
-        <View className="w-13 h-13 rounded-full bg-[#007aff] items-center justify-center shadow-lg border-4 border-white">
-          <Sparkles size={21} color="#ffffff" />
+        <View
+          style={{ width: 48, height: 48 }}
+          className="rounded-full bg-[#007aff] items-center justify-center shadow-lg border-[3px] border-white"
+        >
+          <Sparkles size={20} color="#ffffff" />
         </View>
         <Text className="text-[10.5px] font-bold text-[#007aff] mt-0.5">Ask AI</Text>
       </TouchableOpacity>

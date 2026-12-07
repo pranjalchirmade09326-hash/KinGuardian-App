@@ -29,6 +29,10 @@ import {
 } from '../types';
 
 export interface AppContextType {
+  // --- FAMILY LINKING ---
+  activeFamilyInviteCode: string | null;
+  joinFamilyByCode: (code: string) => Promise<boolean>;
+
   // --- PARENT MEDICAL RECORDS ---
   medicalProfiles: Record<string, MedicalProfile>;
   updateMedicalProfile: (personId: string, patch: Partial<MedicalProfile>) => void;
@@ -56,6 +60,7 @@ export interface AppContextType {
   resolveAlert: (id: string, resolutionNotes: string) => Promise<AlertIncident | null>;
 
   // --- USER SPECIFIED SHARED STATE SYSTEM ---
+  isDemoAccount: boolean;
   currentUser: DemoUser;
   currentRole: DemoRole;
   familyMembers: FamilyMember[];

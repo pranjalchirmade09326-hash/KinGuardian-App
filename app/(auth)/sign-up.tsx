@@ -59,7 +59,7 @@ export default function SignUpScreen() {
       role,
       city,
       country,
-      phone: phone || undefined
+      phone
     });
 
     if (!parseResult.success) {
@@ -75,7 +75,7 @@ export default function SignUpScreen() {
       role,
       city,
       country,
-      phone: phone || undefined
+      phone: phone.trim()
     });
     setIsSubmitting(false);
 
@@ -252,7 +252,9 @@ export default function SignUpScreen() {
           </View>
 
           <View>
-            <Text className="text-xs font-bold text-neutral-700 mb-1">Email Address</Text>
+            <Text className="text-xs font-bold text-neutral-700 mb-1">
+              Email Address <Text className="text-[#ff3b30]">*</Text>
+            </Text>
             <View className="bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2.5">
               <TextInput
                 value={email}
@@ -260,6 +262,9 @@ export default function SignUpScreen() {
                 placeholder="priya@example.com"
                 placeholderTextColor="#a3a3a3"
                 keyboardType="email-address"
+                inputMode="email"
+                autoComplete="email"
+                textContentType="emailAddress"
                 autoCapitalize="none"
                 autoCorrect={false}
                 className="text-sm text-neutral-900"
@@ -297,7 +302,7 @@ export default function SignUpScreen() {
 
           <View>
             <Text className="text-xs font-bold text-neutral-700 mb-1">
-              Phone Number (WhatsApp alerts)
+              Phone Number (WhatsApp alerts) <Text className="text-[#ff3b30]">*</Text>
             </Text>
             <View className="bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2.5">
               <TextInput
@@ -306,18 +311,23 @@ export default function SignUpScreen() {
                 placeholder="+91 92707 56299"
                 placeholderTextColor="#a3a3a3"
                 keyboardType="phone-pad"
+                inputMode="tel"
+                autoComplete="tel"
+                textContentType="telephoneNumber"
                 className="text-sm text-neutral-900"
               />
             </View>
           </View>
 
           <View>
-            <Text className="text-xs font-bold text-neutral-700 mb-1">Password</Text>
+            <Text className="text-xs font-bold text-neutral-700 mb-1">
+              Password <Text className="text-[#ff3b30]">*</Text>
+            </Text>
             <View className="bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2.5 flex-row items-center">
               <TextInput
                 value={password}
                 onChangeText={setPassword}
-                placeholder="At least 6 characters"
+                placeholder="Min 8 chars, upper, lower, number & symbol"
                 placeholderTextColor="#a3a3a3"
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
@@ -335,6 +345,9 @@ export default function SignUpScreen() {
                 )}
               </TouchableOpacity>
             </View>
+            <Text className="text-[10px] text-neutral-500 mt-1">
+              Must be 8+ characters with uppercase, lowercase, number, and special character.
+            </Text>
           </View>
 
           <View>

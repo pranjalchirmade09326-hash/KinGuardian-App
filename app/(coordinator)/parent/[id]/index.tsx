@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { AppContext } from '../../../../src/store/AppContext';
 import { VitalsDetailScreen } from '../../../../src/components/VitalsDetailScreen';
+import { BottomNavBar } from '../../../../src/components/Navigation';
 import { DeviceFrame } from '../../../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../../../src/components/SimulatorControls';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -89,6 +90,19 @@ export default function ParentDetailRoute() {
           onLogBP={context.handleManualBPLog}
           onLogGlucose={context.handleManualGlucoseLog}
           readingsHistory={activeHistory}
+        />
+        <BottomNavBar
+          activeTab="parents"
+          currentScreen="vitals_detail"
+          onTabChange={(tab) => {
+            if (tab === 'home') router.push('/(coordinator)');
+            else if (tab === 'parents') router.push('/(coordinator)/parents');
+            else if (tab === 'ask') context.setAskAIOpen(true);
+            else if (tab === 'care') router.push('/(coordinator)/care');
+            else if (tab === 'profile') router.push('/(coordinator)/profile');
+          }}
+          onOpenQuickActions={() => context.setQuickActionsOpen(true)}
+          onOpenAskAI={() => context.setAskAIOpen(true)}
         />
       </View>
       <SimulatorControls

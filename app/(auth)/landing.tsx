@@ -58,8 +58,8 @@ export default function LandingScreen() {
 h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;color:#64748b;letter-spacing:.05em}</style></head>
 <body>
 <span class="badge">HL7 FHIR R4 • KinGuardian Clinical Handout</span>
-<h1>Doctor Summary — Ramesh Sharma (Father, 68y)</h1>
-<p>Chennai, India • Apollo Cardiology Clinic • Coordinator: Anjali Sharma (London, UK)</p>
+<h1>Doctor Summary — Father (68y)</h1>
+<p>Chennai, India • Apollo Cardiology Clinic • Family Coordinator</p>
 <div class="card"><h2>Recent Vitals (30-Day Telemetry)</h2><p><strong>Blood Pressure:</strong> 138/88 mmHg (7-day avg: 134/84 mmHg)<br/><strong>Resting Heart Rate:</strong> 72 bpm • <strong>Fasting Glucose:</strong> 98 mg/dL<br/><strong>Activity Trend:</strong> Midday steps 3,840/day (-18% during 38°C afternoon heat)</p></div>
 <div class="card"><h2>Current Medications</h2><ul><li>Amlodipine 5mg — Daily Morning (98% adherence)</li><li>Atorvastatin 20mg — Daily Evening (94% adherence)</li></ul></div>
 <div class="card"><h2>Questions for Physician</h2><ol><li>Should afternoon hydration or diuretic timing be adjusted on days above 38°C?</li><li>Does the mild evening BP elevation warrant keeping current Amlodipine 5mg dose?</li></ol></div>
@@ -875,7 +875,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                         </View>
                         <View>
                           <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>
-                            Ramesh K. (Father, 76y)
+                            Father (76y)
                           </Text>
                           <Text style={{ fontSize: 12, color: colors.textSecondary }}>
                             Chennai, Tamil Nadu • Connected to Garmin Venu 3 (Battery 96% ⚡)
@@ -1048,7 +1048,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                     {/* Chat Bubble 2: Medicine Confirmation */}
                     <View style={{ padding: 14, borderRadius: 14, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', alignSelf: 'flex-start', maxWidth: 480 }}>
                       <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textMuted, marginBottom: 2 }}>
-                        Papa Ramesh • 08:15 AM IST
+                        Father • 08:15 AM IST
                       </Text>
                       <Text style={{ fontSize: 13.5, color: colors.text }}>
                         "Done beta. Took morning Telmisartan 40mg after breakfast." 👍

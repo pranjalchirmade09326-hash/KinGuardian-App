@@ -73,7 +73,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
 
   const presets = [
     {
-      name: 'Ramesh_EKG_Report_Aug18.pdf',
+      name: 'Father_EKG_Report_Aug18.pdf',
       category: 'Diagnostic Lab',
       size: '1.8 MB',
       summary:
@@ -82,11 +82,11 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
       recommendations: ['Continue current anti-hypertensive regimen.', 'Avoid excessive caffeine.']
     },
     {
-      name: 'Lakshmi_Diabetic_Screening_Aug15.pdf',
+      name: 'Mother_Diabetic_Screening_Aug15.pdf',
       category: 'Clinical Summary',
       size: '2.5 MB',
       summary:
-        'Diabetic eye screening summary for Lakshmi Kumar. Direct ophthalmoscopy confirms no active diabetic retinopathy or maculopathy in either eye.',
+        'Diabetic eye screening summary for Mother. Direct ophthalmoscopy confirms no active diabetic retinopathy or maculopathy in either eye.',
       findings: [
         'Bilateral visual acuity corrected to 20/25.',
         'Intraocular pressure within normal bounds.'
@@ -156,7 +156,8 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
       recommendations: ['Keep evening BP readings logged daily.']
     }
   ];
-  const displayDocuments = documents.length > 0 ? documents : defaultMedicalDocs;
+  const displayDocuments =
+    documents.length > 0 ? documents : context?.isDemoAccount ? defaultMedicalDocs : [];
 
   const startScanAnimation = (
     source: 'camera' | 'library' | 'preset' | 'voice',

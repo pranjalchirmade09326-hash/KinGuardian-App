@@ -98,6 +98,16 @@ export default function CoordinatorAskRoute() {
       return;
     }
 
+    const medsList = (context.medications || [])
+      .map((m) => `${m.name} ${m.dose || ''} (${m.scheduledTime || 'scheduled'}, ${m.status})`)
+      .join('; ');
+    const apptsList = (context.appointments || [])
+      .map((a) => `${a.specialty} with ${a.doctorName} at ${a.location} (${a.date} ${a.time})`)
+      .join('; ');
+    const careContextParts: string[] = [];
+    if (medsList) careContextParts.push(`Medications: ${medsList}`);
+    if (apptsList) careContextParts.push(`Appointments: ${apptsList}`);
+
     let rawResult: any = null;
     let aiUnavailableFallback = false;
     try {
@@ -108,7 +118,8 @@ export default function CoordinatorAskRoute() {
         provider: 'auto',
         language: 'auto',
         subjectId: matchedPerson?.backendSubjectId || undefined,
-        conversationId: conversationId || undefined
+        conversationId: conversationId || undefined,
+        careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
       });
       if (jsonRes?.data) {
         rawResult = jsonRes.data;

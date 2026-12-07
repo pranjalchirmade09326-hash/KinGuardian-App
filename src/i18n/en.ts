@@ -11,10 +11,15 @@ export const en = {
     talkToKinGuardian: 'Talk to KinGuardian',
     sendUpdate: 'Send update',
     checkInAgain: 'Check-in again',
-    thanksDad: '“Thanks, Dad. Anjali has been updated.”'
+    thanksDad: '“Thanks, Dad. Your family has been updated.”',
+    quickMedicines: 'Medicines',
+    quickAppointments: 'Appointments',
+    quickCheckIn: 'Check-in',
+    quickAsk: 'Ask',
+    healthDevicesLabel: 'My health devices'
   },
   coordinatorHome: {
-    greeting: 'Good morning, Anjali',
+    greeting: 'Good morning',
     attentionLabel: "Today's attention",
     noAttentionNeeded: '“Nothing needs your attention right now.”',
     reassuranceText:

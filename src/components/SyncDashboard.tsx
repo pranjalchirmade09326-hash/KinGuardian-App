@@ -4,7 +4,18 @@ import { RefreshCw, Clock, Radio, Heart } from 'lucide-react-native';
 import { SyncLog } from '../types';
 import { CARE_NETWORK_TEAM } from '../data/mockData';
 import { AppContext } from '../store/AppContext';
-import { getTimezoneAbbreviation } from '../utils/timezone';
+import { AuthContext } from '../store/AuthContext';
+import { getTimezoneAbbreviation, getTimezoneForLocation } from '../utils/timezone';
+
+function getTimezoneOffsetMinutes(date: Date, timeZone: string): number {
+  try {
+    const utcDate = new Date(date.toLocaleString('en-US', { timeZone: 'UTC' }));
+    const tzDate = new Date(date.toLocaleString('en-US', { timeZone }));
+    return Math.round((tzDate.getTime() - utcDate.getTime()) / 60000);
+  } catch {
+    return 0;
+  }
+}
 
 interface SyncDashboardProps {
   syncLogs: SyncLog[];
@@ -18,38 +29,63 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
   isSyncing
 }) => {
   const context = useContext(AppContext);
-  const [londonTime, setLondonTime] = useState('');
-  const [chennaiTime, setChennaiTime] = useState('');
-  const [londonTzLabel, setLondonTzLabel] = useState('GMT');
-  const [chennaiTzLabel, setChennaiTzLabel] = useState('IST');
+  const auth = useContext(AuthContext);
+  const authUser = auth?.user;
+  const primaryParent = context?.people?.[0];
+  const coordinatorTz =
+    authUser?.timezone || getTimezoneForLocation(authUser?.city, authUser?.country);
+  const parentTz =
+    primaryParent?.timezone ||
+    getTimezoneForLocation(primaryParent?.city, primaryParent?.country || 'India');
+  const coordinatorLocationLabel =
+    authUser?.city?.trim() || authUser?.country?.trim() || 'Your Location';
+  const parentLocationLabel =
+    primaryParent?.city?.trim() || primaryParent?.country?.trim() || 'India';
+
+  const [coordTime, setCoordTime] = useState('');
+  const [parentTime, setParentTime] = useState('');
+  const [coordTzLabel, setCoordTzLabel] = useState('');
+  const [parentTzLabel, setParentTzLabel] = useState('IST');
+  const [offsetLabel, setOffsetLabel] = useState('');
 
   useEffect(() => {
     const updateClocks = () => {
       const now = new Date();
 
-      const lTimeStr = now.toLocaleTimeString('en-US', {
-        timeZone: 'Europe/London',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
-      });
-      setLondonTime(lTimeStr);
-      setLondonTzLabel(getTimezoneAbbreviation(now, 'Europe/London') || 'GMT');
-
       const cTimeStr = now.toLocaleTimeString('en-US', {
-        timeZone: 'Asia/Kolkata',
+        timeZone: coordinatorTz,
         hour: '2-digit',
         minute: '2-digit',
         hour12: true
       });
-      setChennaiTime(cTimeStr);
-      setChennaiTzLabel(getTimezoneAbbreviation(now, 'Asia/Kolkata') || 'IST');
+      setCoordTime(cTimeStr);
+      setCoordTzLabel(getTimezoneAbbreviation(now, coordinatorTz) || coordinatorTz);
+
+      const pTimeStr = now.toLocaleTimeString('en-US', {
+        timeZone: parentTz,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      });
+      setParentTime(pTimeStr);
+      setParentTzLabel(getTimezoneAbbreviation(now, parentTz) || 'IST');
+
+      const diffMins = Math.abs(
+        getTimezoneOffsetMinutes(now, parentTz) - getTimezoneOffsetMinutes(now, coordinatorTz)
+      );
+      if (diffMins === 0) {
+        setOffsetLabel('Same Timezone');
+      } else {
+        const diffHours = diffMins / 60;
+        const formatted = Number.isInteger(diffHours) ? String(diffHours) : diffHours.toFixed(1);
+        setOffsetLabel(`${formatted} Hour Offset`);
+      }
     };
 
     updateClocks();
     const interval = setInterval(updateClocks, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [coordinatorTz, parentTz]);
 
   return (
     <ScrollView className="flex-1 bg-[#f2f2f7]">
@@ -77,7 +113,9 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
               Timezone Translation
             </Text>
             <View className="bg-[#eff6ff] px-2.5 py-0.5 rounded-full">
-              <Text className="text-[8px] font-bold text-[#007aff] uppercase">5.5 Hour Offset</Text>
+              <Text className="text-[8px] font-bold text-[#007aff] uppercase">
+                {offsetLabel || 'Live Offset'}
+              </Text>
             </View>
           </View>
 
@@ -86,11 +124,11 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
               <View className="w-8 h-8 rounded-full bg-blue-50 items-center justify-center mb-2">
                 <Clock size={16} color="#007aff" />
               </View>
-              <Text className="text-[9px] font-bold text-neutral-400 uppercase">
-                London ({londonTzLabel})
+              <Text className="text-[9px] font-bold text-neutral-400 uppercase text-center">
+                {coordinatorLocationLabel} ({coordTzLabel || 'UTC'})
               </Text>
               <Text className="text-base font-bold text-neutral-800 mt-0.5">
-                {londonTime || '--:-- --'}
+                {coordTime || '--:-- --'}
               </Text>
               <Text className="text-[9px] text-neutral-400 mt-0.5 font-semibold">
                 {context?.coordinatorName || 'Coordinator'} (You)
@@ -101,14 +139,14 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
               <View className="w-8 h-8 rounded-full bg-emerald-50 items-center justify-center mb-2">
                 <Clock size={16} color="#34c759" />
               </View>
-              <Text className="text-[9px] font-bold text-neutral-400 uppercase">
-                Chennai ({chennaiTzLabel})
+              <Text className="text-[9px] font-bold text-neutral-400 uppercase text-center">
+                {parentLocationLabel} ({parentTzLabel})
               </Text>
               <Text className="text-base font-bold text-neutral-800 mt-0.5">
-                {chennaiTime || '--:-- --'}
+                {parentTime || '--:-- --'}
               </Text>
               <Text className="text-[9px] text-neutral-400 mt-0.5 font-semibold">
-                {context?.primaryParentName || 'Dad'} (Dad)
+                {context?.primaryParentName || 'Parent'}
               </Text>
             </View>
           </View>
@@ -147,25 +185,35 @@ export const SyncDashboard: React.FC<SyncDashboardProps> = ({
               </View>
             </View>
 
-            <View className="flex-row items-center justify-between p-3.5 bg-neutral-50 rounded-xl border border-neutral-100/50">
-              <View className="flex-row items-center gap-3">
-                <View className="w-8 h-8 rounded-full bg-red-50 items-center justify-center">
-                  <Heart size={16} color="#ff3b30" fill="#ff3b30" />
+            {context?.isDemoAccount ? (
+              <View className="flex-row items-center justify-between p-3.5 bg-neutral-50 rounded-xl border border-neutral-100/50">
+                <View className="flex-row items-center gap-3">
+                  <View className="w-8 h-8 rounded-full bg-red-50 items-center justify-center">
+                    <Heart size={16} color="#ff3b30" fill="#ff3b30" />
+                  </View>
+                  <View>
+                    <Text className="text-xs font-bold text-neutral-800">Omron Blood Pressure</Text>
+                    <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
+                      {context?.primaryParentName || 'Parent'} • Smart Hub sync
+                    </Text>
+                  </View>
                 </View>
-                <View>
-                  <Text className="text-xs font-bold text-neutral-800">Omron Blood Pressure</Text>
-                  <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
-                    {context?.primaryParentName || 'Parent'} • Smart Hub sync
+                <View className="items-end">
+                  <Text className="text-xs font-bold text-[#ff3b30]">
+                    {context?.currentBP || '138/88 mmHg'}
+                  </Text>
+                  <Text className="text-[8px] text-neutral-400 font-semibold mt-0.5">
+                    Synced 45m ago
                   </Text>
                 </View>
               </View>
-              <View className="items-end">
-                <Text className="text-xs font-bold text-[#ff3b30]">138/88 mmHg</Text>
-                <Text className="text-[8px] text-neutral-400 font-semibold mt-0.5">
-                  Synced 45m ago
+            ) : (context?.syncLogs?.length || 0) === 0 ? (
+              <View className="p-3.5 bg-neutral-50 rounded-xl border border-neutral-100/50">
+                <Text className="text-xs text-neutral-400 text-center">
+                  No wearables or smart monitors synced yet.
                 </Text>
               </View>
-            </View>
+            ) : null}
           </View>
         </View>
 

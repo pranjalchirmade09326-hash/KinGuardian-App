@@ -68,15 +68,25 @@ export default function ParentVoiceRoute() {
     }
   ];
 
-  const handleSelectPrompt = async (txt: string, fallbackReply: string) => {
+  const handleSelectPrompt = async (txt: string, _fallbackReply?: string) => {
     setLoading(true);
     setTranscript(txt);
     setAiReply(null);
 
-    let replyText = fallbackReply;
+    let replyText = '';
     const matchedParent =
       context.people.find((p) => p.id === context.currentPersonId || p.id === 'dad') ||
       context.people[0];
+    const medsList = (context.medications || [])
+      .map((m) => `${m.name} ${m.dose || ''} (${m.scheduledTime || 'scheduled'}, ${m.status})`)
+      .join('; ');
+    const apptsList = (context.appointments || [])
+      .map((a) => `${a.specialty} with ${a.doctorName} at ${a.location} (${a.date} ${a.time})`)
+      .join('; ');
+    const careContextParts: string[] = [];
+    if (medsList) careContextParts.push(`Medications: ${medsList}`);
+    if (apptsList) careContextParts.push(`Appointments: ${apptsList}`);
+
     try {
       const jsonRes = await apiClient.ai.ask({
         query: txt,
@@ -85,7 +95,8 @@ export default function ParentVoiceRoute() {
         provider: 'auto',
         language: 'auto',
         subjectId: matchedParent?.backendSubjectId || undefined,
-        conversationId: conversationId || undefined
+        conversationId: conversationId || undefined,
+        careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
       });
       if (jsonRes?.data) {
         if (jsonRes.data.conversation_id) {
@@ -94,8 +105,12 @@ export default function ParentVoiceRoute() {
         const formatted = formatAIResponse(jsonRes.data);
         if (formatted.answer) replyText = formatted.answer;
       }
+      if (!replyText) {
+        replyText = 'AI assistant could not generate a response right now. Please try again.';
+      }
     } catch {
-      replyText = `${fallbackReply}\n\n(AI assistant is temporarily offline — Medicines, Check-in, and Appointments remain available.)`;
+      replyText =
+        'Unable to reach KinGuardian AI right now. Please check your connection and try again.';
     }
 
     setLoading(false);

@@ -12,7 +12,13 @@ export function getTimezoneForLocation(city?: string, country?: string): string 
   if (loc.includes('london') || loc.includes('united kingdom') || loc.includes('uk')) {
     return 'Europe/London';
   }
-  if (loc.includes('dubai') || loc.includes('uae') || loc.includes('abu dhabi')) {
+  if (
+    loc.includes('dubai') ||
+    loc.includes('uae') ||
+    loc.includes('abu dhabi') ||
+    loc.includes('united arab emirates') ||
+    loc.includes('sharjah')
+  ) {
     return 'Asia/Dubai';
   }
   if (loc.includes('singapore')) {

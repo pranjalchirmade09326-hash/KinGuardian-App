@@ -20,7 +20,32 @@ _ROOT_DIR = Path(__file__).resolve().parents[3]
 if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
 
-from agent.orchestrator import ClinicalAgentOrchestrator  # noqa: E402
+try:
+    from agent.orchestrator import ClinicalAgentOrchestrator  # noqa: E402
+except ModuleNotFoundError:
+    class ClinicalAgentOrchestrator:  # type: ignore[no-redef]
+        @staticmethod
+        async def run(
+            *,
+            query: str,
+            patient_name: str = "Parent",
+            current_bp: str = "--/--",
+            agent_role: str = "general",
+            provider: str = "auto",
+            language: str = "en",
+            care_context: str | None = None,
+            **_kwargs,
+        ) -> dict:
+            summary_ctx = f"\n\nContext:\n{care_context}" if care_context else ""
+            return {
+                "reply": (
+                    f"Based on {patient_name}'s recorded data (latest BP: {current_bp}): "
+                    f"I received your question \"{query}\".{summary_ctx}"
+                ),
+                "provider": "fallback",
+                "agentRole": agent_role,
+                "language": language,
+            }
 
 ai_router = APIRouter(tags=["AI"])
 logger = logging.getLogger(__name__)
@@ -330,6 +355,39 @@ async def ask_ai(
         except Exception:
             pass
 
+    context_parts: list[str] = []
+    if payload.careContext and payload.careContext.strip():
+        context_parts.append(payload.careContext.strip())
+    if payload.subjectId and re.match(r"^[0-9a-fA-F-]{36}$", payload.subjectId):
+        try:
+            med_res = await query(
+                "SELECT medication_name, dose, scheduled_time, status FROM medications WHERE subject_id = %s ORDER BY created_at DESC LIMIT 10;",
+                [payload.subjectId],
+            )
+            if med_res.rows:
+                meds_str = "; ".join(
+                    f"{m.get('medication_name')} {m.get('dose') or ''} ({m.get('scheduled_time') or 'scheduled'}, {m.get('status') or 'pending'})"
+                    for m in med_res.rows
+                )
+                context_parts.append(f"Medications: {meds_str}")
+        except Exception:
+            pass
+        try:
+            appt_res = await query(
+                "SELECT specialty, doctor_name, clinic_location, appointment_date, appointment_time FROM appointments WHERE subject_id = %s ORDER BY created_at DESC LIMIT 5;",
+                [payload.subjectId],
+            )
+            if appt_res.rows:
+                appts_str = "; ".join(
+                    f"{a.get('specialty')} with {a.get('doctor_name')} at {a.get('clinic_location')} ({a.get('appointment_date')} {a.get('appointment_time')})"
+                    for a in appt_res.rows
+                )
+                context_parts.append(f"Appointments: {appts_str}")
+        except Exception:
+            pass
+
+    combined_care_context = "\n".join(context_parts) if context_parts else None
+
     agent_data = await ClinicalAgentOrchestrator.run(
         query=payload.query,
         patient_name=p_name,
@@ -337,6 +395,7 @@ async def ask_ai(
         agent_role=payload.agentRole,
         provider=payload.provider,
         language=payload.language,
+        care_context=combined_care_context,
     )
     if agent_data:
         conv_id = await _persist_ai_exchange(
@@ -350,176 +409,41 @@ async def ask_ai(
         return {"success": True, "data": {**agent_data, "conversation_id": conv_id}}
 
     citations = [
-        "Omron Blood Pressure Hub (17 telemetry readings)",
-        "Dexcom G7 Continuous Glucose Stream",
-        "Caregiver Suresh Kumar verified logs",
+        f"{p_name} Recorded Care Context",
+        f"Latest BP Context ({current_bp})",
     ]
     suggested_follow_ups = [
-        "What is Dad's current blood pressure?",
-        "Did Mom take her medications today?",
-        "Check upcoming doctor appointments",
+        f"How is {p_name}'s blood pressure trending?",
+        f"List {p_name}'s medications and appointments",
     ]
+    ctx_block = (
+        f"\n\nRecorded Care Context:\n{combined_care_context}"
+        if combined_care_context
+        else ""
+    )
+    answer = (
+        f"Here is what is currently recorded for {p_name} (latest BP: {current_bp}):"
+        f"{ctx_block}\n\n"
+        "• Note: Live AI reasoning is temporarily busy; please retry in a moment for a detailed clinical answer."
+    )
 
-    if any(
-        kw in q
-        for kw in ("bp", "blood pressure", "pressure", "systolic", "diastolic", "heart rate")
-    ):
-        answer = (
-            f"{p_name}'s blood pressure is currently {current_bp} with a resting heart rate of 72 BPM.\n\n"
-            "• Telemetry Summary: Over the last 5 days, evening readings show a slight systolic variance (+12%), likely correlating with Chennai afternoon heat peaks (39°C).\n"
-            "• Care Recommendation: Caregiver Suresh has ensured proper indoor cooling and hydration. We recommend discussing this trend during tomorrow's cardiology review."
-        )
-        citations = [
-            "Omron Blood Pressure Hub (17 readings across 30 days)",
-            "Garmin Venu 3 Heart Rate Monitor",
-            "Chennai Meteorological Heat Index (39°C)",
-        ]
-        suggested_follow_ups = [
-            "Review 7-day BP trend chart",
-            "Did Dad take his evening blood pressure medicine?",
-            "Message caregiver Suresh",
-        ]
-    elif any(
-        kw in q
-        for kw in (
-            "med",
-            "pill",
-            "tablet",
-            "dawa",
-            "dawai",
-            "medicine",
-            "dose",
-            "amlodipine",
-            "metformin",
-        )
-    ):
-        answer = (
-            f"Here is today's verified medication adherence report for {p_name}:\n\n"
-            "• Morning Dose (Completed): Amlodipine 5mg taken at 08:15 AM IST (Logged & verified by Suresh); Metformin 500mg ER taken with breakfast.\n"
-            "• Evening Schedule (Upcoming): Atorvastatin 20mg scheduled for 08:00 PM IST with dinner.\n\n"
-            "Overall medication compliance rate is 96% this month."
-        )
-        citations = [
-            "KinGuardian Smart Pillbox Sensor",
-            "Caregiver Suresh Kumar Direct Verification",
-            "Apollo Hospital Digital Prescription E-Record",
-        ]
-        suggested_follow_ups = [
-            "Send evening WhatsApp medication reminder",
-            "View full prescription list",
-            "Request pharmacy refill",
-        ]
-    elif any(
-        kw in q
-        for kw in ("sugar", "glucose", "diabetes", "cgm", "khana", "diet", "food")
-    ):
-        answer = (
-            f"Continuous Glycemic & Dietary Telemetry for {p_name}:\n\n"
-            "• Fasting Blood Glucose: 98 mg/dL (Optimal target: 80–120 mg/dL).\n"
-            "• Post-Prandial (2 hrs post lunch): 136 mg/dL (Normal range).\n"
-            "• Hydration Status: 2.2 Liters consumed today, on track for the 2.5L daily heatwave target.\n"
-            "• Diet Log: Mild idli-sambar breakfast and steamed rice with vegetable stew for lunch. Low sodium guidelines followed."
-        )
-        citations = [
-            "Dexcom G7 Continuous Glucose Monitor (CGM Stream)",
-            "Smart Water Hydration Tumbler Sensor",
-            "Daily Dietary Log by Priya",
-        ]
-        suggested_follow_ups = [
-            "Check 14-day HbA1c estimate",
-            "View dietary sodium report",
-            "Ask about evening snack recommendation",
-        ]
-    elif any(
-        kw in q
-        for kw in ("blood test", "lab", "report", "cmp", "kidney", "creatinine")
-    ):
-        recent_lab_date = (datetime.now() - timedelta(days=12)).strftime("%B %d, %Y").replace(" 0", " ")
-        answer = (
-            f"{p_name}'s most recent Comprehensive Metabolic Panel (CMP) was completed on {recent_lab_date} at Apollo Diagnostics Chennai. All vital markers are within stable clinical thresholds:\n\n"
-            "• eGFR (Kidney Function): 78 mL/min/1.73m² (Optimal)\n"
-            "• Serum Creatinine: 1.1 mg/dL (Normal)\n"
-            "• Serum Potassium: 4.4 mmol/L (Normal)\n"
-            "• HbA1c: 6.4% (Well-controlled diabetic target)\n\n"
-            "Signed off and reviewed by Dr. Ramesh Sharma."
-        )
-        citations = [
-            "Apollo Diagnostics Digitized Laboratory PDF Report",
-            "Dr. Ramesh Sharma Physician Review Note",
-            "NABL Accredited Reference Range Database",
-        ]
-        suggested_follow_ups = [
-            "Download full PDF lab report",
-            "Compare with 6-month prior test",
-            "Share summary with Dr. Sharma",
-        ]
-    elif any(
-        kw in q
-        for kw in (
-            "doctor",
-            "appointment",
-            "visit",
-            "hospital",
-            "clinic",
-            "consultation",
-            "sharma",
-        )
-    ):
-        answer = (
-            f"Upcoming Care Team Consultations for {p_name}:\n\n"
-            "• Cardiology Video Consultation with Dr. Ramesh Sharma (Apollo Hospital Chennai) scheduled for Tomorrow at 04:00 PM IST (11:30 AM UK local time).\n"
-            "• Agenda: Review of 30-day Omron BP trend and summer diuretic timing adjustment.\n"
-            "• Telehealth link confirmed and caregiver Suresh will accompany Dad."
-        )
-        citations = [
-            "Apollo Telehealth Portal Calendar Integration",
-            "Doctor Visit Preparation Package #AP-2026-08",
-        ]
-        suggested_follow_ups = [
-            "Prepare questions for Dr. Sharma",
-            "Generate Doctor Summary PDF handout",
-            "Confirm caregiver ride schedule",
-        ]
-    elif any(
-        kw in q
-        for kw in (
-            "doing",
-            "kaisa",
-            "kaisi",
-            "status",
-            "health",
-            "tabiyat",
-            "haal",
-            "how is",
-        )
-    ):
-        answer = (
-            f"{p_name} is resting comfortably at home in Chennai.\n\n"
-            f"• Vitals Overview: Blood pressure is {current_bp}; resting heart rate is 72 BPM.\n"
-            "• Daily Activity: 3,420 steps logged indoors today due to high midday temperature.\n"
-            "• Caregiver Check-In: Suresh visited 2 hours ago, confirmed lunch and medicines taken.\n"
-            "• Safety Status: No fall incidents or SOS alerts triggered in the last 24 hours."
-        )
-        citations = [
-            "Live KinGuardian PostgreSQL State Database",
-            "Apple Watch / Fall Detection Telemetry stream",
-            "Caregiver Suresh Kumar Hourly Wellbeing Log",
-        ]
-        suggested_follow_ups = [
-            "Call Dad directly",
-            "Send WhatsApp check-in note",
-            "View live vitals dashboard",
-        ]
-    else:
-        answer = (
-            f"Hello! I am KinGuardian Clinical AI, your continuous medical companion for {p_name} and Lakshmi.\n\n"
-            "Here is their active health snapshot:\n"
-            f"• Dad's BP: {current_bp} (Stable indoor telemetry)\n"
-            "• Mom's Glucose: 98 mg/dL (Normal fasting)\n"
-            "• Medications: Morning doses verified taken; evening dose scheduled at 8:00 PM.\n"
-            "• Safety: All emergency systems and telemetry loops are active.\n\n"
-            "You can ask me about blood pressure trends, medications, lab reports, doctor appointments, or caregiver updates anytime!"
-        )
+    conv_id = await _persist_ai_exchange(
+        payload.conversationId,
+        payload.subjectId,
+        user_id,
+        payload.query,
+        answer,
+        citations,
+    )
+    return {
+        "success": True,
+        "data": {
+            "answer": answer,
+            "citations": citations,
+            "suggestedFollowUps": suggested_follow_ups,
+            "conversation_id": conv_id,
+        },
+    }
 
 class AppointmentPrepRequest(BaseModel):
     subject_id: str | None = None

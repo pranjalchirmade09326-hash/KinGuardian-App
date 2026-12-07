@@ -133,10 +133,11 @@ class AlertResolve(BaseModel):
 # ---------------------------------------------------------------------------
 class AskAiRequest(BaseModel):
     query: str = Field(..., min_length=1)
-    patientName: str = "Ramesh"
-    currentBP: str = "138/88 mmHg"
+    patientName: str = "Parent"
+    currentBP: str = "120/80 mmHg"
     agentRole: Literal["general", "intake", "consult", "previsit", "report"] = "general"
     provider: Literal["auto", "gemini", "sarvam"] = "auto"
-    language: str = "en-IN"
+    language: str = "auto"
     subjectId: Optional[str] = None
     conversationId: Optional[str] = None
+    careContext: Optional[str] = None

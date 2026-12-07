@@ -78,6 +78,7 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
     const bpCheck = validateBloodPressure(sys, dia);
     if (!bpCheck.valid) {
       setBpError(bpCheck.error);
+      context?.showToast(bpCheck.error);
       return;
     }
 

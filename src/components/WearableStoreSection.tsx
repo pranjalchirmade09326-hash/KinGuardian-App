@@ -480,7 +480,7 @@ export const WearableStoreSection: React.FC<WearableStoreSectionProps> = ({ onVi
                     <TextInput
                       value={parentName}
                       onChangeText={setParentName}
-                      placeholder="e.g. Ramesh Sharma"
+                      placeholder="e.g. Rajesh Sharma"
                       placeholderTextColor={colors.textMuted}
                       style={{
                         borderWidth: 1,

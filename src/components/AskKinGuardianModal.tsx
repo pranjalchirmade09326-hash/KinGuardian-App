@@ -10,8 +10,8 @@ import {
   Platform
 } from 'react-native';
 import { Sparkles, Send, X, FileText } from 'lucide-react-native';
-import { formatAIResponse, generateIntelligentHealthcareAnswer } from '../utils/aiFormatter';
-import { CONFIG } from '../constants/config';
+import { formatAIResponse } from '../utils/aiFormatter';
+import { apiClient } from '../services/api-client/client';
 import { AppContext } from '../store/AppContext';
 
 interface ChatMessage {
@@ -97,40 +97,39 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
           ? context?.secondaryParentName || 'Mom'
           : context?.primaryParentName || 'Dad');
 
-      // Attempt to call backend AI endpoint if available, with intelligent fallback
-      let rawResult: any = null;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
-      try {
-        const response = await fetch(`${CONFIG.apiUrl}/api/v1/ai/ask`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            query: text,
-            patientName: subjectName,
-            currentBP: context?.currentBP || '138/88 mmHg',
-            agentRole: 'general',
-            provider: 'auto',
-            language: 'auto'
-          })
-        });
-        if (response.ok) {
-          const jsonRes = await response.json();
-          rawResult = jsonRes.data || jsonRes;
-        }
-      } catch (netErr) {
-        // Backend not reachable or timed out, will use local clinical engine
-      } finally {
-        clearTimeout(timeoutId);
-      }
+      // Build real care context from the active user's medications & appointments
+      const medsList = (context?.medications || [])
+        .map((m) => `${m.name} ${m.dose || ''} (${m.scheduledTime || 'scheduled'}, ${m.status})`)
+        .join('; ');
+      const apptsList = (context?.appointments || [])
+        .map((a) => `${a.specialty} with ${a.doctorName} at ${a.location} (${a.date} ${a.time})`)
+        .join('; ');
+      const careContextParts: string[] = [];
+      if (medsList) careContextParts.push(`Medications: ${medsList}`);
+      if (apptsList) careContextParts.push(`Appointments: ${apptsList}`);
 
-      if (!rawResult) {
-        rawResult = generateIntelligentHealthcareAnswer(
-          text,
-          subjectName,
-          context?.currentBP || '138/88 mmHg'
-        );
+      let rawResult: any = null;
+      try {
+        const jsonRes = await apiClient.ai.ask({
+          query: text,
+          patientName: subjectName,
+          currentBP: context?.currentBP || '120/80 mmHg',
+          agentRole: 'general',
+          provider: 'auto',
+          language: 'auto',
+          subjectId: matchedParent?.backendSubjectId || undefined,
+          careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
+        });
+        rawResult = jsonRes?.data || jsonRes;
+      } catch (err: any) {
+        rawResult = {
+          answer:
+            err?.status === 403
+              ? 'Access restricted: Parent consent is required before AI can summarize this profile.'
+              : 'Unable to reach KinGuardian AI right now. Please verify the backend service is running and try again.',
+          citations: [],
+          suggestedFollowUps: []
+        };
       }
 
       // Format response to guarantee 100% human-readable natural language (ZERO raw JSON)
@@ -152,17 +151,14 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
       }, 500);
     } catch (err) {
       console.error(err);
-      const fallback = formatAIResponse(generateIntelligentHealthcareAnswer(text));
       setMessages((prev) => [
         ...prev,
         {
           id: `ai-${Date.now()}`,
           sender: 'ai',
           senderName: 'KinGuardian AI',
-          text: fallback.answer,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          citations: fallback.citations,
-          suggestedFollowUps: fallback.suggestedFollowUps
+          text: 'Unable to reach KinGuardian AI right now. Please check your connection and try again.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }
       ]);
       setLoading(false);

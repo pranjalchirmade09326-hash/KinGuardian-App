@@ -1,13 +1,16 @@
 import { useContext, useState } from 'react';
-import { View, Text, TouchableOpacity, Image, ScrollView, TextInput } from 'react-native';
+import { View, Text, TouchableOpacity, Image, ScrollView, TextInput, Platform } from 'react-native';
 import { AppContext } from '../../src/store/AppContext';
 import { BottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
-import { ChevronRight, Clock, Pill, Calendar, Plus, X, UserPlus } from 'lucide-react-native';
+import { ChevronRight, Clock, Pill, Calendar, Plus, X, UserPlus, Upload, FileText, Copy, Share2 } from 'lucide-react-native';
+import * as Clipboard from 'expo-clipboard';
+import { openWhatsApp } from '../../src/utils/whatsapp';
 import { RAMESH_USER_ID } from '../../src/store/AuthProvider';
 import { AuthContext } from '../../src/store/AuthContext';
+import { DocumentItem } from '../../src/types';
 
 export default function CoordinatorParentsRoute() {
   const context = useContext(AppContext);
@@ -20,8 +23,37 @@ export default function CoordinatorParentsRoute() {
   const [newCity, setNewCity] = useState('Chennai');
   const [newAge, setNewAge] = useState('68');
   const [newPhone, setNewPhone] = useState('');
+  const [pendingRecords, setPendingRecords] = useState<
+    { name: string; sizeLabel: string; category: string }[]
+  >([]);
 
   if (!context) return null;
+
+  const handlePickHistoricalRecords = () => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = true;
+      input.accept = 'image/*,.pdf,.txt,.doc,.docx';
+      input.onchange = () => {
+        const files = Array.from(input.files || []);
+        if (!files.length) return;
+        const mapped = files.map((file) => ({
+          name: file.name,
+          sizeLabel:
+            file.size > 1024 * 1024
+              ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+              : `${Math.max(1, Math.round(file.size / 1024))} KB`,
+          category: file.type.includes('pdf') ? 'Diagnostic Lab' : 'Medical History'
+        }));
+        setPendingRecords((prev) => [...prev, ...mapped]);
+      };
+      input.click();
+      return;
+    }
+    setAddModalOpen(false);
+    router.push('/(coordinator)/records');
+  };
 
   const handleCreateParent = async () => {
     const cleanName = newName.replace(/\\/g, '').trim();
@@ -44,8 +76,32 @@ export default function CoordinatorParentsRoute() {
       });
     }
 
+    if (pendingRecords.length > 0) {
+      const coordinatorName = auth?.user?.name || 'Coordinator';
+      for (let i = 0; i < pendingRecords.length; i += 1) {
+        const rec = pendingRecords[i];
+        const newDoc: DocumentItem = {
+          id: `doc-hist-${Date.now()}-${i}`,
+          name: rec.name,
+          category: rec.category,
+          date: 'Historical',
+          status: 'parsed',
+          summary: `Historical medical record uploaded for ${cleanName} (${rec.sizeLabel}). Ready for coordinator review and Ask AI Q&A.`,
+          findings: [`Historical document attached during ${cleanName}'s profile setup.`],
+          recommendations: ['Review baseline values with family physician.'],
+          uploader: `${coordinatorName} (Parent Onboarding)`,
+          fileSize: rec.sizeLabel
+        };
+        await context.handleUploadDocument(newDoc);
+      }
+      context.showToast?.(
+        `Saved ${cleanName} with ${pendingRecords.length} historical medical record(s).`
+      );
+    }
+
     setNewName('');
     setNewPhone('');
+    setPendingRecords([]);
     setAddModalOpen(false);
   };
 
@@ -73,7 +129,51 @@ export default function CoordinatorParentsRoute() {
           </TouchableOpacity>
         </View>
 
-        <ScrollView className="flex-1 px-5 pt-4 space-y-4">
+        <ScrollView
+          className="flex-1 px-5 pt-4"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 100, gap: 16 }}
+        >
+          {context.activeFamilyInviteCode && (
+            <View className="bg-white rounded-2xl p-4 border border-blue-100 shadow-xs space-y-2.5">
+              <View className="flex-row items-center justify-between">
+                <View>
+                  <Text className="text-[10px] font-bold text-[#007aff] uppercase tracking-wider">
+                    Family Invite Code
+                  </Text>
+                  <Text className="text-base font-black text-neutral-900 tracking-widest mt-0.5">
+                    {context.activeFamilyInviteCode}
+                  </Text>
+                </View>
+                <View className="flex-row items-center gap-2">
+                  <TouchableOpacity
+                    onPress={async () => {
+                      await Clipboard.setStringAsync(context.activeFamilyInviteCode || '');
+                      context.showToast('Family invite code copied!');
+                    }}
+                    className="bg-blue-50 px-3 py-2 rounded-xl flex-row items-center gap-1.5"
+                  >
+                    <Copy size={13} color="#007aff" />
+                    <Text className="text-[11px] font-bold text-[#007aff]">Copy</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() =>
+                      openWhatsApp({
+                        text: `Join my KinGuardian Care Circle! Open My Profile -> My Family in KinGuardian and enter code: ${context.activeFamilyInviteCode}`
+                      })
+                    }
+                    className="bg-[#25D366] px-3 py-2 rounded-xl flex-row items-center gap-1.5"
+                  >
+                    <Share2 size={13} color="#ffffff" />
+                    <Text className="text-[11px] font-bold text-white">Share</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <Text className="text-[11px] text-neutral-500">
+                Share this code with your parent so their account &amp; wearable readings sync with you automatically.
+              </Text>
+            </View>
+          )}
           {(() => {
             const parentMembers = context.people.filter((p) => {
               const rel = (p.relationship || p.relation || '').toLowerCase();
@@ -108,33 +208,77 @@ export default function CoordinatorParentsRoute() {
           ) : (
             parentMembers.map((p) => {
             const isActive = context.currentPersonId === p.id;
-            const isDad = p.id === 'dad' || p.relation?.toLowerCase() === 'father';
+            const isDad =
+              p.id === 'dad' ||
+              p.relation?.toLowerCase() === 'father' ||
+              p.relationship?.toLowerCase() === 'father';
+
+            const personMeds = (context.medications || []).filter(
+              (m) => m.personId === p.id || m.personId === p.backendSubjectId
+            );
+            const personAppts = (context.appointments || []).filter(
+              (a) => a.personId === p.id || a.personId === p.backendSubjectId
+            );
+            const hasActivity =
+              context.isDemoAccount ||
+              Boolean(p.lastCheckIn) ||
+              Boolean(p.wellbeingStatus) ||
+              personMeds.length > 0 ||
+              personAppts.length > 0;
 
             // Vitals check for alert status
             const bpSystolic = parseInt(context.currentBP.split('/')[0] || '120', 10);
-            const isDadSpiked = bpSystolic >= 140;
-            const statusText = isDad
-              ? isDadSpiked
+            const isDadSpiked = context.isDemoAccount && bpSystolic >= 140;
+            const statusText = !hasActivity
+              ? 'Setup pending'
+              : p.wellbeingStatus === 'attention' || (isDad && isDadSpiked)
                 ? 'Needs attention'
-                : 'Doing well'
-              : 'Doing well';
+                : 'Doing well';
             const statusColor =
               statusText === 'Needs attention'
                 ? 'text-[#ff3b30] bg-red-50'
-                : 'text-[#34c759] bg-emerald-50';
+                : statusText === 'Setup pending'
+                  ? 'text-neutral-500 bg-neutral-100'
+                  : 'text-[#34c759] bg-emerald-50';
 
-            // Meds check
+            // Meds check (from live medications store; demo fallback only for demo account)
             const isAtorvastatinTaken =
               context.records
                 .find((r) => r.id === 'rec-5')
                 ?.status?.toLowerCase()
                 .includes('taken') || false;
-            const medStatus = isDad ? (isAtorvastatinTaken ? 'Taken' : '1 pending') : 'Taken';
+            const pendingMedsCount = personMeds.filter((m) => m.status !== 'taken').length;
+            const medStatus =
+              personMeds.length > 0
+                ? pendingMedsCount > 0
+                  ? `${pendingMedsCount} pending`
+                  : 'All taken'
+                : context.isDemoAccount
+                  ? isDad
+                    ? isAtorvastatinTaken
+                      ? 'Taken'
+                      : '1 pending'
+                    : 'Taken'
+                  : 'None added';
 
-            // Appointment check
-            const nextAppt = isDad
-              ? 'Cardiology, Tomorrow 10:30 AM'
-              : 'Endocrinology, Next Monday 4:00 PM';
+            // Appointment check (from live appointments store; demo fallback only for demo account)
+            const nextAppt =
+              personAppts.length > 0
+                ? `${personAppts[0].specialty}, ${personAppts[0].date} ${personAppts[0].time}`
+                : context.isDemoAccount
+                  ? isDad
+                    ? 'Cardiology, Tomorrow 10:30 AM'
+                    : 'Endocrinology, Next Monday 4:00 PM'
+                  : 'No upcoming appointments';
+
+            // Last check-in (from live check-in state; demo fallback only for demo account)
+            const lastCheckInText = p.lastCheckIn
+              ? p.lastCheckIn
+              : context.isDemoAccount
+                ? isDad
+                  ? '1 hour ago'
+                  : 'Yesterday 6:30 PM'
+                : 'No check-in yet';
 
             return (
               <TouchableOpacity
@@ -150,11 +294,13 @@ export default function CoordinatorParentsRoute() {
               >
                 <View className="relative">
                   <Image source={{ uri: p.avatarUrl }} className="w-12 h-12 rounded-full" />
-                  <View
-                    className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
-                      isDad ? (isDadSpiked ? 'bg-[#ff3b30]' : 'bg-[#34c759]') : 'bg-[#34c759]'
-                    }`}
-                  />
+                  {hasActivity && (
+                    <View
+                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
+                        statusText === 'Needs attention' ? 'bg-[#ff3b30]' : 'bg-[#34c759]'
+                      }`}
+                    />
+                  )}
                 </View>
 
                 <View className="flex-1 space-y-2">
@@ -178,7 +324,7 @@ export default function CoordinatorParentsRoute() {
                     <View className="flex-row items-center gap-1.5">
                       <Clock size={11} color="#8e8e93" />
                       <Text className="text-[10px] text-neutral-500 font-semibold">
-                        Last check-in: {isDad ? '1 hour ago' : 'Yesterday 6:30 PM'}
+                        Last check-in: {lastCheckInText}
                       </Text>
                     </View>
 
@@ -188,9 +334,11 @@ export default function CoordinatorParentsRoute() {
                         Medication status:{' '}
                         <Text
                           className={
-                            medStatus === 'Taken'
+                            medStatus === 'Taken' || medStatus === 'All taken'
                               ? 'text-[#34c759] font-bold'
-                              : 'text-[#ff9500] font-bold'
+                              : medStatus === 'None added'
+                                ? 'text-neutral-400 font-semibold'
+                                : 'text-[#ff9500] font-bold'
                           }
                         >
                           {medStatus}
@@ -236,11 +384,14 @@ export default function CoordinatorParentsRoute() {
                   Parent Medical Records &amp; History
                 </Text>
                 <Text className="text-[10px] text-neutral-500 font-semibold mt-0.5">
-                  Blood group, allergies, chronic conditions &amp; lab records
+                  Upload past lab PDFs, prescriptions, blood group &amp; medical history
                 </Text>
               </View>
             </View>
-            <ChevronRight size={16} color="#007aff" />
+            <View className="flex-row items-center gap-1.5">
+              <Text className="text-[10px] font-bold text-[#007aff]">Upload</Text>
+              <ChevronRight size={16} color="#007aff" />
+            </View>
           </TouchableOpacity>
 
           <View className="h-24" />
@@ -277,7 +428,7 @@ export default function CoordinatorParentsRoute() {
                 </TouchableOpacity>
               </View>
 
-              <View className="space-y-3">
+              <ScrollView showsVerticalScrollIndicator={false} className="space-y-3">
                 <View className="space-y-1">
                   <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
                     Full Name
@@ -285,7 +436,7 @@ export default function CoordinatorParentsRoute() {
                   <TextInput
                     value={newName}
                     onChangeText={setNewName}
-                    placeholder="e.g. Ramesh Kumar"
+                    placeholder="e.g. Rajesh Kumar"
                     placeholderTextColor="#8e8e93"
                     className="bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2.5 text-xs text-neutral-800 focus:border-[#007aff]"
                   />
@@ -349,7 +500,7 @@ export default function CoordinatorParentsRoute() {
 
                 <View className="space-y-1">
                   <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
-                    Emergency Phone (Optional)
+                    Parent / Local Emergency Phone (Optional)
                   </Text>
                   <TextInput
                     value={newPhone}
@@ -359,6 +510,49 @@ export default function CoordinatorParentsRoute() {
                     keyboardType="phone-pad"
                     className="bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2.5 text-xs text-neutral-800 focus:border-[#007aff]"
                   />
+                  <Text className="text-[10px] text-neutral-400 leading-snug">
+                    Used for one-tap SOS alerts, WhatsApp check-ins, and local emergency calls.
+                  </Text>
+                </View>
+
+                <View className="space-y-1.5 pt-1">
+                  <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
+                    Historical Medical Records (Optional)
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handlePickHistoricalRecords}
+                    activeOpacity={0.85}
+                    className="bg-[#f8fafc] border border-dashed border-blue-200 rounded-xl px-4 py-3 flex-row items-center justify-center gap-2"
+                  >
+                    <Upload size={14} color="#007aff" />
+                    <Text className="text-xs font-semibold text-[#007aff]">
+                      Upload Past Lab PDFs / Prescriptions
+                    </Text>
+                  </TouchableOpacity>
+                  {pendingRecords.length > 0 && (
+                    <View className="space-y-1.5 pt-1">
+                      {pendingRecords.map((rec, idx) => (
+                        <View
+                          key={`${rec.name}-${idx}`}
+                          className="flex-row items-center justify-between bg-blue-50/70 border border-blue-100 rounded-lg px-3 py-1.5"
+                        >
+                          <View className="flex-row items-center gap-2 flex-1 pr-2">
+                            <FileText size={12} color="#007aff" />
+                            <Text className="text-[11px] font-semibold text-neutral-800 flex-1" numberOfLines={1}>
+                              {rec.name} ({rec.sizeLabel})
+                            </Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={() =>
+                              setPendingRecords((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          >
+                            <X size={13} color="#64748b" />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  )}
                 </View>
 
                 <TouchableOpacity
@@ -367,7 +561,7 @@ export default function CoordinatorParentsRoute() {
                 >
                   <Text className="text-white font-bold text-xs">Save Parent Profile</Text>
                 </TouchableOpacity>
-              </View>
+              </ScrollView>
             </View>
           </View>
         )}

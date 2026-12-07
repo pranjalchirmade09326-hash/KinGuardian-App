@@ -361,12 +361,12 @@ export default function DoctorSummaryRoute() {
 
   const handleCopySummary = async () => {
     const ok = await copyTextSafely(summaryText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
     if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
       context.showToast('Doctor summary copied to clipboard.');
     } else {
-      context.showToast('Unable to copy summary. Please try again.');
+      context.showToast('Summary ready! (Clipboard blocked on HTTP — use Share or Print PDF.)');
     }
   };
 
@@ -686,7 +686,10 @@ export default function DoctorSummaryRoute() {
             )}
 
             <TouchableOpacity
-              onPress={() => setShareConfirmOpen(true)}
+              onPress={() => {
+                setShareConfirmOpen((prev) => !prev);
+                context.showToast('Choose sections & channel above, then tap Confirm & Share.');
+              }}
               className="w-full bg-[#2a14b4] py-4.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98 shadow-md"
             >
               <Share2 size={16} color="#ffffff" />

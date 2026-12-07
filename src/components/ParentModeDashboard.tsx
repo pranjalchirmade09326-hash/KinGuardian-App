@@ -80,21 +80,18 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
   const currentObs = context?.observations?.[context?.currentPersonId || 'dad'] as
     | { steps?: string | number }
     | undefined;
-  const initialStepsRaw = currentObs?.steps ?? 4200;
-  const initialStepsNum = parseInt(String(initialStepsRaw).replace(/[^0-9]/g, ''), 10) || 4200;
+  const isDemo = context?.isDemoAccount ?? false;
+  const initialStepsRaw = currentObs?.steps ?? (isDemo ? 4200 : 0);
+  const initialStepsNum =
+    parseInt(String(initialStepsRaw).replace(/[^0-9]/g, ''), 10) || (isDemo ? 4200 : 0);
   const [fitStepCount, setFitStepCount] = useState(initialStepsNum);
   const [fitBP, setFitBP] = useState(
-    context?.currentBP ? context.currentBP.replace(' mmHg', '').trim() : '120/80'
+    context?.currentBP ? context.currentBP.replace(' mmHg', '').trim() : isDemo ? '120/80' : '--/--'
   );
-  const [fitSleepHours, setFitSleepHours] = useState('7.5');
-  const [fitHeartRate, setFitHeartRate] = useState(72);
+  const [fitSleepHours, setFitSleepHours] = useState(isDemo ? '7.5' : '0.0');
+  const [fitHeartRate, setFitHeartRate] = useState(isDemo ? 72 : 0);
   const [isFitSyncing, setIsFitSyncing] = useState(false);
-  const [fitLastUpdated, setFitLastUpdated] = useState('Just now');
-  const [pendingInvite, setPendingInvite] = useState<{ id: string; invited_name: string } | null>(
-    null
-  );
-  const [acceptingInvite, setAcceptingInvite] = useState(false);
-
+  const [fitLastUpdated, setFitLastUpdated] = useState(isDemo ? 'Just now' : 'Not synced yet');
   useEffect(() => {
     import('../services/api-client/client')
       .then(({ apiClient }) => {
@@ -106,30 +103,9 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
             if (prof?.city) setProfileCity(String(prof.city));
           })
           .catch(() => {});
-        return apiClient.families.listInvitations({ status_filter: 'pending' });
-      })
-      .then((res) => {
-        if (res?.data && res.data.length > 0) {
-          setPendingInvite(res.data[0]);
-        }
       })
       .catch(() => {});
   }, []);
-
-  const handleAcceptFamilyInvite = async () => {
-    if (!pendingInvite || acceptingInvite) return;
-    setAcceptingInvite(true);
-    try {
-      const { apiClient } = await import('../services/api-client/client');
-      await apiClient.families.acceptInvitation(pendingInvite.id, RAMESH_USER_ID);
-      setPendingInvite(null);
-      context?.showToast('Invitation accepted! You are now an active family member (Parent).');
-    } catch {
-      context?.showToast('Could not accept invitation right now. Please try again.');
-    } finally {
-      setAcceptingInvite(false);
-    }
-  };
 
   const handleSyncFitData = async () => {
     setIsFitSyncing(true);
@@ -260,28 +236,6 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
       </View>
 
       <View className="p-5 space-y-6">
-        {pendingInvite && (
-          <View className="bg-blue-50 border border-blue-200 rounded-2xl p-4 space-y-3">
-            <View>
-              <Text className="text-[10px] font-extrabold text-[#007aff] uppercase tracking-wider">
-                Family Invitation Pending
-              </Text>
-              <Text className="text-sm font-bold text-neutral-900 mt-0.5">
-                {context?.coordinatorName || 'Your family'} invited you to join their Care Circle
-              </Text>
-            </View>
-            <TouchableOpacity
-              onPress={handleAcceptFamilyInvite}
-              disabled={acceptingInvite}
-              className="bg-[#007aff] py-3 rounded-xl items-center justify-center active:opacity-90"
-            >
-              <Text className="text-white font-bold text-xs">
-                {acceptingInvite ? 'Activating Membership...' : 'Accept Parent Invitation'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
         {context?.currentScenario === 'upcoming-appointment' && (
           <TouchableOpacity
             onPress={() => router.push('/appointments')}
@@ -501,8 +455,8 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
           )}
         </View>
 
-        {/* Medication Confirmation Prompt */}
-        {!isAtorvastatinTaken && (
+        {/* Medication Confirmation Prompt (demo account only; real accounts use live medications) */}
+        {context?.isDemoAccount && !isAtorvastatinTaken && (
           <View
             accessibilityLabel="Pending dose confirmation"
             className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4 border-l-4 border-[#ff3b30]"
@@ -605,7 +559,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
             </View>
             <View className="mt-2">
               <Text maxFontSizeMultiplier={1.6} className="text-base font-extrabold text-neutral-900">
-                Medicines
+                {t('parentHome.quickMedicines')}
               </Text>
               <Text maxFontSizeMultiplier={1.5} className="text-[11px] text-neutral-500 font-semibold">
                 Today's doses
@@ -627,7 +581,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
             </View>
             <View className="mt-2">
               <Text maxFontSizeMultiplier={1.6} className="text-base font-extrabold text-neutral-900">
-                Appointments
+                {t('parentHome.quickAppointments')}
               </Text>
               <Text maxFontSizeMultiplier={1.5} className="text-[11px] text-neutral-500 font-semibold">
                 Doctor visits
@@ -649,7 +603,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
             </View>
             <View className="mt-2">
               <Text maxFontSizeMultiplier={1.6} className="text-base font-extrabold text-neutral-900">
-                Check-in
+                {t('parentHome.quickCheckIn')}
               </Text>
               <Text maxFontSizeMultiplier={1.5} className="text-[11px] text-neutral-500 font-semibold">
                 Share how you feel
@@ -671,7 +625,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
             </View>
             <View className="mt-2">
               <Text maxFontSizeMultiplier={1.6} className="text-base font-extrabold text-neutral-900">
-                Ask
+                {t('parentHome.quickAsk')}
               </Text>
               <Text maxFontSizeMultiplier={1.5} className="text-[11px] text-neutral-500 font-semibold">
                 Voice &amp; AI help
@@ -687,7 +641,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
               maxFontSizeMultiplier={1.5}
               className="text-xs font-bold text-neutral-400 uppercase tracking-wider flex-1 pr-2"
             >
-              Today's medicines
+              {t('parentHome.medicinesLabel')}
             </Text>
             <TouchableOpacity
               onPress={() => router.push('/(parent)/medicines')}
@@ -702,7 +656,14 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
           </View>
 
           <View className="space-y-2">
-            {medications.slice(0, 2).map((med) => {
+            {medications.length === 0 ? (
+              <View className="bg-white rounded-2xl p-4 border border-neutral-100 items-center">
+                <Text className="text-xs font-semibold text-neutral-400">
+                  No medicines scheduled for today.
+                </Text>
+              </View>
+            ) : (
+              medications.slice(0, 2).map((med) => {
               const isTaken = med.status?.includes('Taken');
               return (
                 <TouchableOpacity
@@ -737,7 +698,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
                   </View>
                 </TouchableOpacity>
               );
-            })}
+            }))}
           </View>
         </View>
 
@@ -746,7 +707,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
           <View className="flex-row justify-between items-center px-1">
             <View>
               <Text className="text-xl font-black text-neutral-900 tracking-tight">
-                My health devices
+                {t('parentHome.healthDevicesLabel')}
               </Text>
               <Text className="text-xs text-neutral-500 font-medium mt-0.5">
                 Live sync with Google Fit &amp; connected health trackers

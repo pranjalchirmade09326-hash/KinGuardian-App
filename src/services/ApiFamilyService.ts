@@ -116,9 +116,7 @@ export class ApiFamilyService {
       timezone: 'IST',
       location: `${payload.city || 'Chennai'}, India`,
       avatarUrl: isDad ? INITIAL_PEOPLE[0].avatarUrl : INITIAL_PEOPLE[1].avatarUrl,
-      wellbeingStatus: 'doing-well',
-      currentStatus: 'Doing well • Vitals stable',
-      lastCheckIn: 'Just added'
+      wellbeingStatus: undefined as any
     };
 
     this.localMembers.push(newMember);

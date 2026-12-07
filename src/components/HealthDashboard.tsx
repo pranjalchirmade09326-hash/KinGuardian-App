@@ -9,7 +9,6 @@ import {
   Sparkles,
   Clock,
   AlertTriangle,
-  MapPin,
   ChevronRight,
   CheckCircle2,
   Bell,
@@ -22,8 +21,7 @@ import {
   formatTimeForCoordinator,
   formatTimeForParent,
   getTimezoneAbbreviation,
-  getTimezoneForLocation,
-  formatLiveClock
+  getTimezoneForLocation
 } from '../utils/timezone';
 import { AppContext } from '../store/AppContext';
 import { AuthContext } from '../store/AuthContext';
@@ -83,8 +81,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   const coordinatorTz = getTimezoneForLocation(authUser?.city, authUser?.country);
   const parentTz = getTimezoneForLocation(people[0]?.city, people[0]?.country || 'India');
-  const coordinatorLiveTime = formatLiveClock(now, coordinatorTz);
-  const parentLiveTime = formatLiveClock(now, parentTz);
   const rawCoordinatorHour = Number(
     now.toLocaleString('en-US', { timeZone: coordinatorTz, hour: '2-digit', hour12: false })
   );
@@ -92,7 +88,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   const greeting =
     coordinatorHour < 12 ? 'Good morning' : coordinatorHour < 17 ? 'Good afternoon' : 'Good evening';
 
-  const parentMembers = people.filter((p) => {
+  const rawParentMembers = people.filter((p) => {
     const rel = (p.relationship || p.relation || '').toLowerCase();
     return (
       p.id === 'dad' ||
@@ -101,6 +97,13 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         (role) => rel.includes(role)
       )
     );
+  });
+  const seenParentKeys = new Set<string>();
+  const parentMembers = rawParentMembers.filter((p) => {
+    const key = `${(p.backendSubjectId || p.id || '').toLowerCase()}::${(p.name || '').trim().toLowerCase()}`;
+    if (seenParentKeys.has(key)) return false;
+    seenParentKeys.add(key);
+    return true;
   });
   const bpSystolic = parseInt(currentBP.split('/')[0] || '120', 10);
   const needsAttention = bpSystolic >= 140 && parentMembers.length > 0;
@@ -278,9 +281,14 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   const hasLocalEvents =
     (context?.healthEvents?.length || 0) > 0 ||
     (context?.syncLogs?.some((s) => s.status === 'success') || false) ||
-    (context?.aiInsights?.length || 0) > 0 ||
-    (context?.notifications?.some((n) => n.recipient !== 'parent') || false);
-  const hasRecentEvents = homeDataStatus ? homeDataStatus === 'reassurance' : hasLocalEvents;
+    (context?.bpHistory?.length || 0) > 0 ||
+    (context?.glucoseHistory?.length || 0) > 0 ||
+    homeCheckins.length > 0;
+  const hasRecentEvents = context?.isDemoAccount
+    ? homeDataStatus
+      ? homeDataStatus === 'reassurance'
+      : hasLocalEvents
+    : hasLocalEvents;
 
   return (
     <View className="flex-1 bg-[#f2f2f7]">
@@ -317,28 +325,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </View>
         </View>
 
-        {/* Location Translation Pills (with Live Ticking Timezones) */}
-        <View className="flex-row items-center gap-2.5 flex-wrap">
-          <View className="flex-row items-center gap-1.5 bg-[#eff6ff] px-3.5 py-1.5 rounded-full">
-            <MapPin size={10} color="#007aff" />
-            <Text className="text-[10px] font-semibold text-[#007aff]">
-              You — {authUser?.city || 'Your City'}
-              {authUser?.country ? ` (${authUser.country})` : ''} • {coordinatorLiveTime}
-            </Text>
-          </View>
-          <View className="flex-row items-center gap-1.5 bg-[#eefdf4] px-3.5 py-1.5 rounded-full">
-            <MapPin size={10} color="#34c759" />
-            <Text className="text-[10px] font-semibold text-[#34c759]">
-              Parents — {people.length > 0 ? people[0].city || 'India' : 'India'} • {parentLiveTime}
-            </Text>
-          </View>
-        </View>
       </View>
 
       <ScrollView
-        className="flex-1 px-4 pt-4 space-y-5"
+        className="flex-1 px-4 pt-4"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 24 }}
+        contentContainerStyle={{ paddingBottom: 112, gap: 20 }}
       >
         {/* Today's Attention Alert Section */}
         <View className="space-y-2">
@@ -711,29 +703,18 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         </View>
 
         {/* Parents Profiles Focus Switcher */}
-        <View className="space-y-2">
-          <View className="flex-row items-center justify-between px-1">
-            <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider">
-              Family Members
-            </Text>
-            <TouchableOpacity onPress={() => router.push('/(coordinator)/parents')}>
-              <Text className="text-xs font-bold text-[#007aff]">+ Add Parent</Text>
-            </TouchableOpacity>
-          </View>
+        {parentMembers.length > 0 && (
           <View className="space-y-2">
-            {parentMembers.length === 0 ? (
-              <TouchableOpacity
-                onPress={() => router.push('/(coordinator)/parents')}
-                activeOpacity={0.85}
-                className="bg-white rounded-2xl p-5 border border-dashed border-neutral-300 items-center justify-center space-y-1.5"
-              >
-                <Text className="text-sm font-bold text-neutral-800">No family members added yet</Text>
-                <Text className="text-xs text-neutral-400 text-center">
-                  Tap here to add your parents and start monitoring
-                </Text>
+            <View className="flex-row items-center justify-between px-1">
+              <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider">
+                Family Members
+              </Text>
+              <TouchableOpacity onPress={() => router.push('/(coordinator)/parents')}>
+                <Text className="text-xs font-bold text-[#007aff]">+ Add Parent</Text>
               </TouchableOpacity>
-            ) : (
-              parentMembers.map((person) => (
+            </View>
+            <View className="space-y-2">
+              {parentMembers.map((person) => (
                 <TouchableOpacity
                   key={person.id}
                   onPress={() => {
@@ -753,20 +734,41 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     />
                     <View className="space-y-0.5">
                       <Text className="text-sm font-bold text-neutral-900">{person.name}</Text>
-                      <Text className="text-[10px] font-semibold text-[#34c759]">
-                        {person.wellbeingStatus === 'attention'
-                          ? 'Needs attention'
-                          : 'Doing well • Vitals stable'}
-                        {person.city ? ` • ${person.city}` : ''}
-                      </Text>
+                      {(() => {
+                        const hasParentActivity =
+                          context?.isDemoAccount ||
+                          Boolean(person.lastCheckIn) ||
+                          Boolean(person.wellbeingStatus) ||
+                          (context?.medications?.some(
+                            (m) => m.personId === person.id || m.personId === person.backendSubjectId
+                          ) ||
+                            false);
+                        const statusColorClass =
+                          person.wellbeingStatus === 'attention'
+                            ? 'text-[#ff3b30]'
+                            : hasParentActivity
+                              ? 'text-[#34c759]'
+                              : 'text-neutral-500';
+                        const statusLabel = !hasParentActivity
+                          ? 'Setup pending'
+                          : person.wellbeingStatus === 'attention'
+                            ? 'Needs attention'
+                            : 'Doing well • Vitals stable';
+                        return (
+                          <Text className={`text-[10px] font-semibold ${statusColorClass}`}>
+                            {statusLabel}
+                            {person.city ? ` • ${person.city}` : ''}
+                          </Text>
+                        );
+                      })()}
                     </View>
                   </View>
                   <ChevronRight size={16} color="#8e8e93" />
                 </TouchableOpacity>
-              ))
-            )}
+              ))}
+            </View>
           </View>
-        </View>
+        )}
 
         {/* Today's Care Checklist */}
         {people.length > 0 && (
@@ -786,6 +788,31 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 context?.medications?.find(
                   (m) => m.status === 'upcoming' || m.status === 'missed'
                 ) || context?.medications?.[0];
+              if (!dbPendingMed && !ctxPendingMed && !context?.isDemoAccount) {
+                return (
+                  <View className="flex-row items-center justify-between">
+                    <View className="flex-row items-center gap-3 flex-1 pr-2">
+                      <View className="w-8 h-8 rounded-full bg-[#eff6ff] items-center justify-center shrink-0">
+                        <Pill size={14} color="#007aff" />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-xs font-bold text-neutral-800">
+                          Medication ({primaryParentFirstName})
+                        </Text>
+                        <Text className="text-[10px] text-neutral-400 font-semibold">
+                          No prescriptions added yet
+                        </Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => onOpenQuickActions('add_med')}
+                      className="bg-blue-50 px-3 py-1.5 rounded-lg"
+                    >
+                      <Text className="text-[10px] font-bold text-[#007aff]">+ Add</Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              }
               const medBaseName = dbPendingMed?.medication_name || ctxPendingMed?.name || 'Atorvastatin';
               const medDose = dbPendingMed?.dose || ctxPendingMed?.dose || '20mg';
               const medName = `${medBaseName}${medDose ? ` ${medDose}` : ''}`;
@@ -884,6 +911,29 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             {(() => {
               const dbAppt = homeAppointments[0];
               const ctxAppt = context?.appointments?.[0];
+              if (!dbAppt && !ctxAppt && !context?.isDemoAccount) {
+                return (
+                  <View className="flex-row items-center justify-between border-t border-neutral-100 pt-3.5">
+                    <View className="flex-row items-center gap-3 flex-1 pr-2">
+                      <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
+                        <Calendar size={14} color="#ff3b30" />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-xs font-bold text-neutral-800">Appointment</Text>
+                        <Text className="text-[10px] text-neutral-400 font-semibold">
+                          No upcoming appointments scheduled
+                        </Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => onOpenQuickActions('add_appt')}
+                      className="bg-blue-50 px-3 py-1.5 rounded-lg"
+                    >
+                      <Text className="text-[10px] font-bold text-[#007aff]">+ Add</Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              }
               const apptTitle =
                 dbAppt?.title ||
                 (ctxAppt ? `${ctxAppt.specialty} (${ctxAppt.doctorName})` : 'Cardiology Video Visit');
@@ -953,20 +1003,50 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             })()}
 
             {/* Care Task item */}
-            <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-              <View className="w-8 h-8 rounded-full bg-emerald-50 items-center justify-center shrink-0">
-                <Activity size={14} color="#34c759" />
-              </View>
-              <View className="flex-1 space-y-0.5">
-                <Text className="text-xs font-bold text-neutral-800">Care task</Text>
-                <Text className="text-[10px] text-neutral-400 font-semibold">
-                  Verify afternoon hydration checklist
-                </Text>
-              </View>
-              <View className="bg-emerald-50 px-2 py-0.5 rounded-full">
-                <Text className="text-[8px] font-bold text-[#34c759] uppercase">Suresh</Text>
-              </View>
-            </View>
+            {(() => {
+              const activeTask = context?.careTasks?.[0];
+              if (!activeTask && !context?.isDemoAccount) {
+                return (
+                  <View className="flex-row items-center justify-between border-t border-neutral-100 pt-3.5">
+                    <View className="flex-row items-center gap-3 flex-1 pr-2">
+                      <View className="w-8 h-8 rounded-full bg-emerald-50 items-center justify-center shrink-0">
+                        <Activity size={14} color="#34c759" />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-xs font-bold text-neutral-800">Care task</Text>
+                        <Text className="text-[10px] text-neutral-400 font-semibold">
+                          No care tasks assigned yet
+                        </Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => router.push('/(coordinator)/care')}
+                      className="bg-emerald-50 px-3 py-1.5 rounded-lg"
+                    >
+                      <Text className="text-[10px] font-bold text-[#34c759]">Open Care</Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              }
+              return (
+                <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
+                  <View className="w-8 h-8 rounded-full bg-emerald-50 items-center justify-center shrink-0">
+                    <Activity size={14} color="#34c759" />
+                  </View>
+                  <View className="flex-1 space-y-0.5">
+                    <Text className="text-xs font-bold text-neutral-800">Care task</Text>
+                    <Text className="text-[10px] text-neutral-400 font-semibold">
+                      {activeTask?.title || 'Verify afternoon hydration checklist'}
+                    </Text>
+                  </View>
+                  <View className="bg-emerald-50 px-2 py-0.5 rounded-full">
+                    <Text className="text-[8px] font-bold text-[#34c759] uppercase">
+                      {activeTask?.assignedTo || 'Suresh'}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })()}
           </View>
         </View>
 
@@ -1054,79 +1134,93 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               </View>
             </View>
 
-            {/* Update 2 */}
-            <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-              <View className="w-1.5 h-1.5 rounded-full bg-[#34c759] mt-1.5 shrink-0" />
-              <View className="flex-1 space-y-0.5">
-                <Text className="text-xs font-bold text-neutral-850">Mom uploaded report</Text>
-                <Text className="text-[10px] text-neutral-400 font-semibold">
-                  Fasting metabolic profile panel uploaded • Yesterday
-                </Text>
+            {/* Update 2 & 3: Demo-only placeholders, or live uploaded doc / completed task */}
+            {context?.documents && context.documents.length > 0 && (context.isDemoAccount || !['doc-1', 'doc-2', 'doc-3'].includes(context.documents[0].id)) ? (
+              <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
+                <View className="w-1.5 h-1.5 rounded-full bg-[#34c759] mt-1.5 shrink-0" />
+                <View className="flex-1 space-y-0.5">
+                  <Text className="text-xs font-bold text-neutral-850">Document uploaded</Text>
+                  <Text className="text-[10px] text-neutral-400 font-semibold">
+                    {context.documents[0].name} • {context.documents[0].date}
+                  </Text>
+                </View>
               </View>
-            </View>
+            ) : context?.isDemoAccount ? (
+              <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
+                <View className="w-1.5 h-1.5 rounded-full bg-[#34c759] mt-1.5 shrink-0" />
+                <View className="flex-1 space-y-0.5">
+                  <Text className="text-xs font-bold text-neutral-850">Mom uploaded report</Text>
+                  <Text className="text-[10px] text-neutral-400 font-semibold">
+                    Fasting metabolic profile panel uploaded • Yesterday
+                  </Text>
+                </View>
+              </View>
+            ) : null}
 
-            {/* Update 3 */}
-            <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-              <View className="w-1.5 h-1.5 rounded-full bg-[#ff9500] mt-1.5 shrink-0" />
-              <View className="flex-1 space-y-0.5">
-                <Text className="text-xs font-bold text-neutral-850">
-                  Caregiver confirmed appointment
-                </Text>
-                <Text className="text-[10px] text-neutral-400 font-semibold">
-                  Suresh Kumar verified hydration & indoor walking path • Today
-                </Text>
+            {context?.isDemoAccount && (
+              <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
+                <View className="w-1.5 h-1.5 rounded-full bg-[#ff9500] mt-1.5 shrink-0" />
+                <View className="flex-1 space-y-0.5">
+                  <Text className="text-xs font-bold text-neutral-850">
+                    Caregiver confirmed appointment
+                  </Text>
+                  <Text className="text-[10px] text-neutral-400 font-semibold">
+                    Suresh Kumar verified hydration &amp; indoor walking path • Today
+                  </Text>
+                </View>
               </View>
-            </View>
+            )}
           </View>
         </View>
         </>
         )}
 
-        {/* Quick Actions Action Grid */}
-        <View className="space-y-2 mb-12">
-          <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider pl-1">
-            Quick Actions
-          </Text>
+        {/* Quick Actions Action Grid (only when at least one parent exists) */}
+        {parentMembers.length > 0 && (
+          <View className="space-y-2">
+            <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider pl-1">
+              Quick Actions
+            </Text>
 
-          <View className="flex-row flex-wrap gap-2.5">
-            {/* Ask AI */}
-            <TouchableOpacity
-              onPress={onTalkToDoctor}
-              className="bg-white rounded-2xl p-4 items-center justify-center flex-1 min-w-[130px] shadow-sm shadow-neutral-100 active:scale-95 space-y-1.5"
-            >
-              <Sparkles size={16} color="#af52de" />
-              <Text className="text-xs font-bold text-neutral-800 text-center">Ask AI</Text>
-            </TouchableOpacity>
+            <View className="flex-row flex-wrap gap-2.5">
+              {/* Ask AI */}
+              <TouchableOpacity
+                onPress={onTalkToDoctor}
+                className="bg-white rounded-2xl p-4 items-center justify-center flex-1 min-w-[130px] shadow-sm shadow-neutral-100 active:scale-95 space-y-1.5"
+              >
+                <Sparkles size={16} color="#af52de" />
+                <Text className="text-xs font-bold text-neutral-800 text-center">Ask AI</Text>
+              </TouchableOpacity>
 
-            {/* Upload report */}
-            <TouchableOpacity
-              onPress={() => onOpenQuickActions('menu')}
-              className="bg-white rounded-2xl p-4 items-center justify-center flex-1 min-w-[130px] shadow-sm shadow-neutral-100 active:scale-95 space-y-1.5"
-            >
-              <Upload size={16} color="#34c759" />
-              <Text className="text-xs font-bold text-neutral-800 text-center">Upload Lab</Text>
-            </TouchableOpacity>
+              {/* Upload report */}
+              <TouchableOpacity
+                onPress={() => onOpenQuickActions('menu')}
+                className="bg-white rounded-2xl p-4 items-center justify-center flex-1 min-w-[130px] shadow-sm shadow-neutral-100 active:scale-95 space-y-1.5"
+              >
+                <Upload size={16} color="#34c759" />
+                <Text className="text-xs font-bold text-neutral-800 text-center">Upload Lab</Text>
+              </TouchableOpacity>
 
-            {/* Add Appt */}
-            <TouchableOpacity
-              onPress={() => onOpenQuickActions('add_appt')}
-              className="bg-white rounded-2xl p-4 items-center justify-center flex-1 min-w-[130px] shadow-sm shadow-neutral-100 active:scale-95 space-y-1.5"
-            >
-              <Calendar size={16} color="#ff3b30" />
-              <Text className="text-xs font-bold text-neutral-800 text-center">Add Appt</Text>
-            </TouchableOpacity>
+              {/* Add Appt */}
+              <TouchableOpacity
+                onPress={() => onOpenQuickActions('add_appt')}
+                className="bg-white rounded-2xl p-4 items-center justify-center flex-1 min-w-[130px] shadow-sm shadow-neutral-100 active:scale-95 space-y-1.5"
+              >
+                <Calendar size={16} color="#ff3b30" />
+                <Text className="text-xs font-bold text-neutral-800 text-center">Add Appt</Text>
+              </TouchableOpacity>
 
-            {/* Add Med */}
-            <TouchableOpacity
-              onPress={() => onOpenQuickActions('add_med')}
-              className="bg-white rounded-2xl p-4 items-center justify-center flex-1 min-w-[130px] shadow-sm shadow-neutral-100 active:scale-95 space-y-1.5"
-            >
-              <Pill size={16} color="#ff9500" />
-              <Text className="text-xs font-bold text-neutral-800 text-center">Add Med</Text>
-            </TouchableOpacity>
+              {/* Add Med */}
+              <TouchableOpacity
+                onPress={() => onOpenQuickActions('add_med')}
+                className="bg-white rounded-2xl p-4 items-center justify-center flex-1 min-w-[130px] shadow-sm shadow-neutral-100 active:scale-95 space-y-1.5"
+              >
+                <Pill size={16} color="#ff9500" />
+                <Text className="text-xs font-bold text-neutral-800 text-center">Add Med</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-          <View className="h-28" />
-        </View>
+        )}
       </ScrollView>
     </View>
   );

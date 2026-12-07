@@ -327,7 +327,27 @@ async def sign_up(payload: SignUpRequest) -> dict:
     """Register a user in PostgreSQL users + auth_credentials and return JWT/session."""
     await _ensure_auth_tables()
     await _ensure_credentials_table()
+    import re
+
     email = payload.email.strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise AppError("Please enter a valid email address.", status.HTTP_400_BAD_REQUEST, "INVALID_EMAIL")
+    phone_val = (payload.phone or "").strip()
+    if not re.match(r"^\+?[0-9\s\-()]{7,20}$", phone_val):
+        raise AppError("Phone number is required (at least 7 digits).", status.HTTP_400_BAD_REQUEST, "PHONE_REQUIRED")
+    pw = payload.password
+    if (
+        len(pw) < 8
+        or not re.search(r"[A-Z]", pw)
+        or not re.search(r"[a-z]", pw)
+        or not re.search(r"[0-9]", pw)
+        or not re.search(r"[^A-Za-z0-9]", pw)
+    ):
+        raise AppError(
+            "Password must be at least 8 characters and include uppercase, lowercase, number, and special character.",
+            status.HTTP_400_BAD_REQUEST,
+            "WEAK_PASSWORD",
+        )
     role = payload.role if payload.role in ("coordinator", "parent", "caregiver") else "coordinator"
 
     existing = await query("SELECT * FROM users WHERE LOWER(email) = %s LIMIT 1;", [email])

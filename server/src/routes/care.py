@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import re
 from typing import Any, Literal, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, status
 from pydantic import BaseModel, Field
@@ -37,6 +38,16 @@ async def _ensure_memberships_table() -> None:
             """
         )
         await query(
+            "ALTER TABLE families ADD COLUMN IF NOT EXISTS invite_code VARCHAR(16);"
+        )
+        await query(
+            """
+            UPDATE families
+            SET invite_code = 'KG-' || UPPER(SUBSTRING(REPLACE(id::text, '-', ''), 1, 6))
+            WHERE invite_code IS NULL OR TRIM(invite_code) = '';
+            """
+        )
+        await query(
             """
             CREATE TABLE IF NOT EXISTS family_invitations (
                 id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -64,6 +75,16 @@ async def _ensure_memberships_table() -> None:
                 status VARCHAR(32) NOT NULL DEFAULT 'active',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
+            """
+        )
+        await query(
+            "ALTER TABLE families ADD COLUMN IF NOT EXISTS invite_code VARCHAR(16);"
+        )
+        await query(
+            """
+            UPDATE families
+            SET invite_code = 'KG-' || UPPER(SUBSTRING(REPLACE(id::text, '-', ''), 1, 6))
+            WHERE invite_code IS NULL OR TRIM(invite_code) = '';
             """
         )
         await query("ALTER TABLE consents ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ NULL;")
@@ -182,17 +203,90 @@ async def _record_event_and_audit(
     )
 
 
+class JoinByCodeRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=32)
+
+
+def _normalize_phone_digits(phone: Optional[str]) -> str:
+    if not phone:
+        return ""
+    digits = re.sub(r"\D+", "", str(phone))
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+async def _auto_link_user_families(user_id: str) -> None:
+    """Automatically link a logged-in parent/caregiver to families matching their phone or email."""
+    try:
+        u_res = await query(
+            "SELECT id, email, phone, name, role FROM users WHERE id = %s LIMIT 1;",
+            [user_id],
+        )
+        if not u_res.rows:
+            return
+        u = u_res.rows[0]
+        u_email = (u.get("email") or "").strip().lower()
+        u_digits = _normalize_phone_digits(u.get("phone"))
+        u_role = (u.get("role") or "parent").strip().lower()
+
+        if u_digits:
+            subj_res = await query(
+                "SELECT id, family_id, phone FROM care_subjects WHERE family_id IS NOT NULL AND phone IS NOT NULL;"
+            )
+            for s in subj_res.rows:
+                if _normalize_phone_digits(s.get("phone")) == u_digits:
+                    existing = await query(
+                        "SELECT id FROM family_memberships WHERE family_id = %s AND user_id = %s LIMIT 1;",
+                        [str(s["family_id"]), user_id],
+                    )
+                    if not existing.rows:
+                        await query(
+                            """
+                            INSERT INTO family_memberships (family_id, user_id, subject_id, role, status)
+                            VALUES (%s, %s, %s, %s, 'active');
+                            """,
+                            [str(s["family_id"]), user_id, str(s["id"]), u_role if u_role in ("parent", "caregiver") else "parent"],
+                        )
+
+        if u_email or u_digits:
+            inv_res = await query(
+                "SELECT id, family_id, invited_email, invited_phone, role FROM family_invitations WHERE status = 'pending';"
+            )
+            for inv in inv_res.rows:
+                email_match = bool(u_email and (inv.get("invited_email") or "").strip().lower() == u_email)
+                phone_match = bool(u_digits and _normalize_phone_digits(inv.get("invited_phone")) == u_digits)
+                if email_match or phone_match:
+                    existing = await query(
+                        "SELECT id FROM family_memberships WHERE family_id = %s AND user_id = %s LIMIT 1;",
+                        [str(inv["family_id"]), user_id],
+                    )
+                    if not existing.rows:
+                        await query(
+                            """
+                            INSERT INTO family_memberships (family_id, user_id, role, status)
+                            VALUES (%s, %s, %s, 'active');
+                            """,
+                            [str(inv["family_id"]), user_id, inv.get("role") or "parent"],
+                        )
+                    await query(
+                        "UPDATE family_invitations SET status = 'accepted' WHERE id = %s;",
+                        [str(inv["id"])],
+                    )
+    except Exception:
+        pass
+
+
 # --- Families ---
 @care_router.post("/families", status_code=status.HTTP_201_CREATED)
 async def create_family(payload: FamilyCreate) -> dict:
     await _ensure_memberships_table()
+    invite_code = f"KG-{uuid4().hex[:6].upper()}"
     res = await query(
         """
-        INSERT INTO families (name, primary_coordinator_profile_id)
-        VALUES (%s, %s)
+        INSERT INTO families (name, primary_coordinator_profile_id, invite_code)
+        VALUES (%s, %s, %s)
         RETURNING *;
         """,
-        [payload.name, payload.primary_coordinator_profile_id],
+        [payload.name, payload.primary_coordinator_profile_id, invite_code],
     )
     fam = res.rows[0]
     membership = None
@@ -226,11 +320,13 @@ async def list_families(authorization: Optional[str] = Header(default=None)) -> 
     if authorization:
         session = await require_authenticated_session(authorization)
         user_id = str(session.get("sub") or "")
+        await _auto_link_user_families(user_id)
         res = await query(
             """
-            SELECT DISTINCT f.*
+            SELECT DISTINCT f.*, u.name AS coordinator_name
             FROM families f
             LEFT JOIN family_memberships m ON m.family_id = f.id AND m.status = 'active'
+            LEFT JOIN users u ON u.id = f.primary_coordinator_profile_id
             WHERE f.primary_coordinator_profile_id = %s OR m.user_id = %s
             ORDER BY f.created_at DESC
             LIMIT 50;
@@ -239,6 +335,97 @@ async def list_families(authorization: Optional[str] = Header(default=None)) -> 
         )
         return {"success": True, "data": res.rows}
     return {"success": True, "data": []}
+
+
+@care_router.post("/families/join-by-code")
+async def join_family_by_code(
+    payload: JoinByCodeRequest,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
+    await _ensure_memberships_table()
+    raw_code = payload.code.strip().upper()
+    normalized = raw_code if raw_code.startswith("KG-") else f"KG-{raw_code}"
+    fam_res = await query(
+        """
+        SELECT f.*, u.name AS coordinator_name
+        FROM families f
+        LEFT JOIN users u ON u.id = f.primary_coordinator_profile_id
+        WHERE UPPER(TRIM(COALESCE(f.invite_code, ''))) IN (%s, %s)
+        LIMIT 1;
+        """,
+        [raw_code, normalized],
+    )
+    if not fam_res.rows:
+        raise AppError(
+            status.HTTP_404_NOT_FOUND,
+            "NOT_FOUND",
+            "Invalid family invite code. Please check the code from your coordinator.",
+        )
+    fam = fam_res.rows[0]
+    family_id = str(fam["id"])
+    user_id = str(session.get("sub") or "")
+
+    u_res = await query("SELECT id, name, phone, city, country FROM users WHERE id = %s LIMIT 1;", [user_id])
+    u = u_res.rows[0] if u_res.rows else {}
+    u_digits = _normalize_phone_digits(u.get("phone"))
+    u_name = (u.get("name") or "").strip().lower()
+
+    # Link to an existing care_subject in that family if phone or name matches, or create one
+    subj_res = await query("SELECT * FROM care_subjects WHERE family_id = %s;", [family_id])
+    matched_subject_id: Optional[str] = None
+    for s in subj_res.rows:
+        if (u_digits and _normalize_phone_digits(s.get("phone")) == u_digits) or (
+            u_name and (s.get("name") or "").strip().lower() == u_name
+        ):
+            matched_subject_id = str(s["id"])
+            break
+
+    if not matched_subject_id and u.get("name"):
+        ins_s = await query(
+            """
+            INSERT INTO care_subjects (family_id, name, relationship, city, country, timezone, phone)
+            VALUES (%s, %s, 'Parent', %s, %s, 'Asia/Kolkata', %s)
+            RETURNING id;
+            """,
+            [
+                family_id,
+                u.get("name"),
+                u.get("city") or "India",
+                u.get("country") or "India",
+                u.get("phone"),
+            ],
+        )
+        if ins_s.rows:
+            matched_subject_id = str(ins_s.rows[0]["id"])
+
+    existing_m = await query(
+        "SELECT id FROM family_memberships WHERE family_id = %s AND user_id = %s LIMIT 1;",
+        [family_id, user_id],
+    )
+    if existing_m.rows:
+        await query(
+            "UPDATE family_memberships SET status = 'active', subject_id = COALESCE(subject_id, %s) WHERE id = %s;",
+            [matched_subject_id, str(existing_m.rows[0]["id"])],
+        )
+    else:
+        await query(
+            """
+            INSERT INTO family_memberships (family_id, user_id, subject_id, role, status)
+            VALUES (%s, %s, %s, 'parent', 'active');
+            """,
+            [family_id, user_id, matched_subject_id],
+        )
+
+    all_subjects = await query("SELECT * FROM care_subjects WHERE family_id = %s;", [family_id])
+    return {
+        "success": True,
+        "data": {
+            "family": fam,
+            "subjects": all_subjects.rows,
+            "subject_id": matched_subject_id,
+            "coordinator_name": fam.get("coordinator_name"),
+        },
+    }
 
 
 @care_router.get("/families/{family_id}/members")
@@ -267,6 +454,17 @@ async def list_family_members(family_id: UUID) -> dict:
 @care_router.post("/subjects", status_code=status.HTTP_201_CREATED)
 async def create_subject(payload: SubjectCreate) -> dict:
     await _ensure_memberships_table()
+    if payload.family_id and payload.name:
+        existing = await query(
+            """
+            SELECT * FROM care_subjects
+            WHERE family_id = %s AND LOWER(TRIM(name)) = LOWER(TRIM(%s))
+            LIMIT 1;
+            """,
+            [payload.family_id, payload.name],
+        )
+        if existing.rows:
+            return {"status": "ok", "data": existing.rows[0]}
     res = await query(
         """
         INSERT INTO care_subjects (

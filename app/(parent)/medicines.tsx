@@ -177,7 +177,9 @@ function ScheduledPersonalMedicines({ userId }: { userId: string }) {
       ? dbMeds
       : localPersonalMeds.length > 0
         ? localPersonalMeds
-        : defaultFallbackMeds;
+        : context?.isDemoAccount
+          ? defaultFallbackMeds
+          : [];
 
   const handleMarkTaken = async (item: PersonalMedItem) => {
     if (confirmingId === item.id) return;

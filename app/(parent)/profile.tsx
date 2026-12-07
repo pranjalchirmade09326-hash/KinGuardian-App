@@ -7,9 +7,11 @@ import {
   Switch,
   TextInput,
   ActivityIndicator,
-  Platform
+  Platform,
+  Linking
 } from 'react-native';
 import { AppContext } from '../../src/store/AppContext';
+import { openWhatsApp } from '../../src/utils/whatsapp';
 import { ParentBottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
@@ -23,6 +25,8 @@ import {
   Stethoscope,
   Shield,
   X,
+  MessageCircle,
+  AlertTriangle,
   ChevronRight,
   LogOut
 } from 'lucide-react-native';
@@ -37,6 +41,11 @@ export default function ParentProfileRoute() {
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
   const [showInfoModal, setShowInfoModal] = useState<boolean>(false);
   const [showLanguageModal, setShowLanguageModal] = useState<boolean>(false);
+  const [showDoctorModal, setShowDoctorModal] = useState<boolean>(false);
+  const [showFamilyModal, setShowFamilyModal] = useState<boolean>(false);
+  const [showHelpModal, setShowHelpModal] = useState<boolean>(false);
+  const [inviteCodeInput, setInviteCodeInput] = useState<string>('');
+  const [joiningFamily, setJoiningFamily] = useState<boolean>(false);
   const [selectedLang, setSelectedLang] = useState<string>(getLanguage());
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [scopeMedsEnabled, setScopeMedsEnabled] = useState<boolean>(false);
@@ -47,24 +56,30 @@ export default function ParentProfileRoute() {
   const [parentName, setParentName] = useState(
     user?.name || context?.primaryParentName || 'Parent'
   );
-  const [parentPhone, setParentPhone] = useState(user?.phone || '919270756299');
-  const [parentCity, setParentCity] = useState(user?.city || 'Chennai');
+  const [parentPhone, setParentPhone] = useState(
+    user?.phone || (context?.isDemoAccount ? '919270756299' : '')
+  );
+  const [parentCity, setParentCity] = useState(user?.city || '');
   const [parentCountry, setParentCountry] = useState(user?.country || 'India');
-  const [parentBloodGroup, setParentBloodGroup] = useState(user?.blood_group || 'B+');
+  const [parentBloodGroup, setParentBloodGroup] = useState(
+    user?.blood_group || (context?.isDemoAccount ? 'B+' : '')
+  );
   const [parentNotes, setParentNotes] = useState(
-    user?.emergency_notes || 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.'
+    user?.emergency_notes ||
+      (context?.isDemoAccount ? 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.' : '')
   );
 
   if (!context) return null;
 
   const handleOpenInfo = () => {
     setParentName(user?.name || context.primaryParentName || 'Parent');
-    setParentPhone(user?.phone || '919270756299');
-    setParentCity(user?.city || 'Chennai');
+    setParentPhone(user?.phone || (context.isDemoAccount ? '919270756299' : ''));
+    setParentCity(user?.city || '');
     setParentCountry(user?.country || 'India');
-    setParentBloodGroup(user?.blood_group || 'B+');
+    setParentBloodGroup(user?.blood_group || (context.isDemoAccount ? 'B+' : ''));
     setParentNotes(
-      user?.emergency_notes || 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.'
+      user?.emergency_notes ||
+        (context.isDemoAccount ? 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.' : '')
     );
     setShowInfoModal(true);
   };
@@ -109,14 +124,18 @@ export default function ParentProfileRoute() {
     },
     {
       title: 'My doctors',
-      description: 'Dr. Sharma · Cardiology · Apollo Hospital',
+      description: context.appointments[0]
+        ? `${context.appointments[0].doctorName} · ${context.appointments[0].specialty} · ${context.appointments[0].location}`
+        : context.isDemoAccount
+          ? 'Dr. Sharma · Cardiology · Apollo Hospital'
+          : 'No doctors added yet',
       icon: Stethoscope,
       color: '#34c759',
       bgColor: '#eefdf4'
     },
     {
       title: 'My family',
-      description: `${context.coordinatorName} · Family Care Circle`,
+      description: context.userFamilies[0]?.name || `${context.coordinatorName} · Family Care Circle`,
       icon: Users,
       color: '#007aff',
       bgColor: '#eff6ff'
@@ -144,7 +163,7 @@ export default function ParentProfileRoute() {
     },
     {
       title: 'Help & support',
-      description: `Call ${context.coordinatorName} or message caregiver Priya`,
+      description: `Call ${context.coordinatorName} or reach your Care Circle`,
       icon: PhoneCall,
       color: '#ff3b30',
       bgColor: '#fff5f5'
@@ -177,6 +196,12 @@ export default function ParentProfileRoute() {
                       handleOpenInfo();
                     } else if (opt.title === 'Language') {
                       setShowLanguageModal(true);
+                    } else if (opt.title === 'My doctors') {
+                      setShowDoctorModal(true);
+                    } else if (opt.title === 'My family') {
+                      setShowFamilyModal(true);
+                    } else if (opt.title === 'Help & support') {
+                      setShowHelpModal(true);
                     } else {
                       context.showToast(`Opening ${opt.title}...`);
                     }
@@ -274,8 +299,8 @@ export default function ParentProfileRoute() {
                     Simple permissions explanation
                   </Text>
                   <Text className="text-xs text-neutral-500 font-semibold leading-relaxed">
-                    Sharing lets {context.coordinatorName} look out for your health from London, and
-                    allows Priya to check off your daily medication logs in Chennai. We encrypt all
+                    Sharing lets {context.coordinatorName} look out for your health remotely, and
+                    lets your trusted caregivers check off your daily medication logs. We encrypt all
                     documents and telemetry. You are always in control of who sees what.
                   </Text>
                 </View>
@@ -497,7 +522,7 @@ export default function ParentProfileRoute() {
                         {context.coordinatorName} (Coordinator)
                       </Text>
                       <Text className="text-[10px] text-neutral-400 font-semibold">
-                        Primary Coordinator · London
+                        Primary Coordinator
                       </Text>
                     </View>
                     <View className="bg-blue-50 px-3 py-1 rounded-full">
@@ -522,20 +547,38 @@ export default function ParentProfileRoute() {
                     </View>
                   </View>
 
-                  {/* Priya */}
-                  <View className="bg-white border border-neutral-100 rounded-xl p-4 flex-row justify-between items-center">
-                    <View className="space-y-0.5">
-                      <Text className="text-xs font-bold text-neutral-800">Priya (Caregiver)</Text>
-                      <Text className="text-[10px] text-neutral-400 font-semibold">
-                        Care Companion · Bengaluru
-                      </Text>
+                  {/* Caregivers from emergencyContacts (or Priya in demo mode only) */}
+                  {(context.emergencyContacts || []).map((c) => (
+                    <View
+                      key={c.id}
+                      className="bg-white border border-neutral-100 rounded-xl p-4 flex-row justify-between items-center"
+                    >
+                      <View className="space-y-0.5">
+                        <Text className="text-xs font-bold text-neutral-800">
+                          {c.name} ({c.relationship || 'Caregiver'})
+                        </Text>
+                        <Text className="text-[10px] text-neutral-400 font-semibold">
+                          {c.phone || 'Emergency Contact'}
+                        </Text>
+                      </View>
+                      <View className="bg-emerald-50 px-2.5 py-1 rounded-full">
+                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">Active</Text>
+                      </View>
                     </View>
-                    <View className="bg-orange-50 px-3 py-1 rounded-full border border-orange-100">
-                      <Text className="text-[10px] font-bold text-[#ff9500] uppercase">
-                        Care + Meds
-                      </Text>
+                  ))}
+                  {context.isDemoAccount && (context.emergencyContacts || []).length === 0 && (
+                    <View className="bg-white border border-neutral-100 rounded-xl p-4 flex-row justify-between items-center">
+                      <View className="space-y-0.5">
+                        <Text className="text-xs font-bold text-neutral-800">Priya (Caregiver)</Text>
+                        <Text className="text-[10px] text-neutral-400 font-semibold">
+                          Care Companion · Bengaluru
+                        </Text>
+                      </View>
+                      <View className="bg-emerald-50 px-2.5 py-1 rounded-full">
+                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">Active</Text>
+                      </View>
                     </View>
-                  </View>
+                  )}
                 </View>
 
                 <TouchableOpacity
@@ -705,11 +748,18 @@ export default function ParentProfileRoute() {
                   <X size={20} color="#8e8e93" />
                 </TouchableOpacity>
               </View>
-              <View className="space-y-2.5">
+              <ScrollView className="space-y-2.5" contentContainerStyle={{ gap: 8, paddingBottom: 16 }}>
                 {[
                   { code: 'en', label: 'English (US)', native: 'English' },
+                  { code: 'hi', label: 'Hindi', native: 'हिन्दी' },
                   { code: 'ta', label: 'Tamil', native: 'தமிழ்' },
-                  { code: 'hi', label: 'Hindi', native: 'हिन्दी' }
+                  { code: 'mr', label: 'Marathi', native: 'मराठी' },
+                  { code: 'te', label: 'Telugu', native: 'తెలుగు' },
+                  { code: 'bn', label: 'Bengali', native: 'বাংলা' },
+                  { code: 'gu', label: 'Gujarati', native: 'ગુજરાતી' },
+                  { code: 'kn', label: 'Kannada', native: 'ಕನ್ನಡ' },
+                  { code: 'ml', label: 'Malayalam', native: 'മലയാളം' },
+                  { code: 'pa', label: 'Punjabi', native: 'ਪੰਜਾਬੀ' }
                 ].map((lang) => {
                   const active = selectedLang === lang.code;
                   return (
@@ -743,7 +793,306 @@ export default function ParentProfileRoute() {
                     </TouchableOpacity>
                   );
                 })}
+              </ScrollView>
+            </View>
+          </View>
+        )}
+
+        {/* My Doctors Modal */}
+        {showDoctorModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-5 space-y-4 shadow-xl overflow-hidden"
+            >
+              <View className="flex-row items-center justify-between border-b border-neutral-100 pb-3">
+                <View className="flex-row items-center gap-2">
+                  <Stethoscope size={18} color="#34c759" />
+                  <Text className="text-lg font-bold text-neutral-900">My Doctors</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setShowDoctorModal(false)}
+                  className="p-1.5 bg-neutral-100 rounded-full"
+                >
+                  <X size={16} color="#8e8e93" />
+                </TouchableOpacity>
               </View>
+              <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 16 }}>
+                {context.appointments.length === 0 ? (
+                  <View className="bg-neutral-50 border border-neutral-100 rounded-2xl p-5 items-center space-y-2">
+                    <Text className="text-xs font-bold text-neutral-700">
+                      No doctors or appointments added yet
+                    </Text>
+                    <Text className="text-[11px] text-neutral-400 text-center">
+                      Your family coordinator can add your specialists and upcoming clinic visits.
+                    </Text>
+                  </View>
+                ) : (
+                  context.appointments.map((appt) => (
+                    <View
+                      key={appt.id}
+                      className="bg-neutral-50 border border-neutral-100 rounded-2xl p-4 space-y-1"
+                    >
+                      <Text className="text-sm font-bold text-neutral-900">{appt.doctorName}</Text>
+                      <Text className="text-xs font-semibold text-[#34c759]">{appt.specialty}</Text>
+                      <Text className="text-[11px] text-neutral-500">
+                        {appt.location} • {appt.date} {appt.time}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+            </View>
+          </View>
+        )}
+
+        {/* My Family & Care Circle Modal */}
+        {showFamilyModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-5 space-y-4 shadow-xl overflow-hidden"
+            >
+              <View className="flex-row items-center justify-between border-b border-neutral-100 pb-3">
+                <View className="flex-row items-center gap-2">
+                  <Users size={18} color="#007aff" />
+                  <Text className="text-lg font-bold text-neutral-900">My Family</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setShowFamilyModal(false)}
+                  className="p-1.5 bg-neutral-100 rounded-full"
+                >
+                  <X size={16} color="#8e8e93" />
+                </TouchableOpacity>
+              </View>
+              <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 16 }}>
+                <View className="bg-blue-50 border border-blue-100 rounded-2xl p-4 space-y-1">
+                  <Text className="text-[10px] font-bold text-[#007aff] uppercase tracking-wider">
+                    Care Circle
+                  </Text>
+                  <Text className="text-sm font-bold text-neutral-900">
+                    {context.userFamilies[0]?.name || `${context.coordinatorName}'s Care Circle`}
+                  </Text>
+                  <Text className="text-xs text-neutral-600">
+                    Coordinator: {context.coordinatorName}
+                  </Text>
+                </View>
+
+                {/* Join Coordinator via Family Invite Code */}
+                <View className="bg-neutral-50 border border-neutral-200 rounded-2xl p-4 space-y-2.5">
+                  <Text className="text-xs font-bold text-neutral-900">
+                    {context.userFamilies.length > 0
+                      ? 'Join Another Care Circle'
+                      : 'Connect to Your Coordinator'}
+                  </Text>
+                  <Text className="text-[11px] text-neutral-500">
+                    Enter the 6-character Family Invite Code shared by your coordinator (e.g. KG-A1B2C3).
+                  </Text>
+                  <View className="flex-row gap-2">
+                    <TextInput
+                      value={inviteCodeInput}
+                      onChangeText={setInviteCodeInput}
+                      placeholder="KG-XXXXXX"
+                      autoCapitalize="characters"
+                      placeholderTextColor="#8e8e93"
+                      className="flex-1 bg-white border border-neutral-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-neutral-900"
+                    />
+                    <TouchableOpacity
+                      disabled={joiningFamily}
+                      onPress={async () => {
+                        setJoiningFamily(true);
+                        const ok = await context.joinFamilyByCode(inviteCodeInput);
+                        setJoiningFamily(false);
+                        if (ok) {
+                          setInviteCodeInput('');
+                        }
+                      }}
+                      className="bg-[#007aff] px-4 py-2.5 rounded-xl items-center justify-center"
+                    >
+                      <Text className="text-white text-xs font-bold">
+                        {joiningFamily ? 'Joining...' : 'Connect'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {context.people.map((person) => (
+                  <View
+                    key={person.id}
+                    className="bg-neutral-50 border border-neutral-100 rounded-2xl p-4 flex-row items-center justify-between"
+                  >
+                    <View className="space-y-0.5">
+                      <Text className="text-xs font-bold text-neutral-900">{person.name}</Text>
+                      <Text className="text-[11px] text-neutral-500">
+                        {person.relationship || person.relation || 'Family Member'} •{' '}
+                        {person.city || 'India'}
+                      </Text>
+                    </View>
+                    <View className="bg-blue-50 px-2.5 py-1 rounded-full">
+                      <Text className="text-[9px] font-bold text-[#007aff] uppercase">Member</Text>
+                    </View>
+                  </View>
+                ))}
+
+                {(context.emergencyContacts || []).map((contact) => (
+                  <View
+                    key={contact.id}
+                    className="bg-neutral-50 border border-neutral-100 rounded-2xl p-4 flex-row items-center justify-between"
+                  >
+                    <View className="space-y-0.5">
+                      <Text className="text-xs font-bold text-neutral-900">{contact.name}</Text>
+                      <Text className="text-[11px] text-neutral-500">
+                        {contact.relationship || 'Caregiver'} • {contact.phone || 'Connected'}
+                      </Text>
+                    </View>
+                    <View className="bg-emerald-50 px-2.5 py-1 rounded-full">
+                      <Text className="text-[9px] font-bold text-[#34c759] uppercase">
+                        Caregiver
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+
+                {context.people.length === 0 && (context.emergencyContacts || []).length === 0 && (
+                  <Text className="text-xs text-neutral-400 text-center py-4">
+                    No other family members or caregivers added yet.
+                  </Text>
+                )}
+              </ScrollView>
+            </View>
+          </View>
+        )}
+
+        {/* Help & Support Modal */}
+        {showHelpModal && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'flex-end'
+            }}
+          >
+            <View
+              style={{ maxHeight: '85%', width: '100%' }}
+              className="bg-white rounded-t-[28px] p-5 space-y-4 shadow-xl overflow-hidden"
+            >
+              <View className="flex-row items-center justify-between border-b border-neutral-100 pb-3">
+                <View className="flex-row items-center gap-2">
+                  <PhoneCall size={18} color="#ff3b30" />
+                  <Text className="text-lg font-bold text-neutral-900">Help &amp; Support</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setShowHelpModal(false)}
+                  className="p-1.5 bg-neutral-100 rounded-full"
+                >
+                  <X size={16} color="#8e8e93" />
+                </TouchableOpacity>
+              </View>
+              <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }}>
+                <TouchableOpacity
+                  onPress={async () => {
+                    await context.createAlert({
+                      userId: user?.id || 'parent',
+                      type: 'sos_panic',
+                      severity: 'critical',
+                      description: `${parentName || 'Parent'} requested immediate help from Help & Support.`
+                    });
+                    setShowHelpModal(false);
+                    context.showToast('SOS alert sent to your Care Circle.');
+                  }}
+                  className="bg-red-50 border border-red-200 rounded-2xl p-4 flex-row items-center gap-3"
+                >
+                  <AlertTriangle size={20} color="#ff3b30" />
+                  <View className="flex-1">
+                    <Text className="text-xs font-bold text-[#ff3b30]">
+                      Send Emergency SOS to Family
+                    </Text>
+                    <Text className="text-[11px] text-neutral-600 mt-0.5">
+                      Instantly notifies {context.coordinatorName} and your Care Circle.
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                {(context.emergencyContacts || []).length > 0 ? (
+                  context.emergencyContacts.map((contact) => (
+                    <View
+                      key={contact.id}
+                      className="bg-neutral-50 border border-neutral-100 rounded-2xl p-4 space-y-2.5"
+                    >
+                      <View>
+                        <Text className="text-xs font-bold text-neutral-900">
+                          {contact.name} ({contact.relationship || 'Caregiver'})
+                        </Text>
+                        <Text className="text-[11px] text-neutral-500">{contact.phone}</Text>
+                      </View>
+                      {contact.phone ? (
+                        <View className="flex-row gap-2">
+                          <TouchableOpacity
+                            onPress={() => Linking.openURL(`tel:${contact.phone}`)}
+                            className="flex-1 bg-[#007aff] py-2 rounded-xl flex-row items-center justify-center gap-1.5"
+                          >
+                            <PhoneCall size={13} color="#ffffff" />
+                            <Text className="text-white text-xs font-bold">Call</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() =>
+                              openWhatsApp({
+                                phone: contact.phone,
+                                text: `Hi ${contact.name}, I need assistance from KinGuardian.`
+                              })
+                            }
+                            className="flex-1 bg-[#25D366] py-2 rounded-xl flex-row items-center justify-center gap-1.5"
+                          >
+                            <MessageCircle size={13} color="#ffffff" />
+                            <Text className="text-white text-xs font-bold">WhatsApp</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : null}
+                    </View>
+                  ))
+                ) : (
+                  <View className="bg-neutral-50 border border-neutral-100 rounded-2xl p-4">
+                    <Text className="text-xs font-semibold text-neutral-600">
+                      No emergency contacts saved yet. Ask {context.coordinatorName} to add your
+                      local emergency phone number.
+                    </Text>
+                  </View>
+                )}
+
+                <View className="bg-blue-50/60 border border-blue-100 rounded-2xl p-4 space-y-1">
+                  <Text className="text-xs font-bold text-neutral-900">KinGuardian Support</Text>
+                  <Text className="text-[11px] text-neutral-600">
+                    For account or device help, email support@kinguardian.com.
+                  </Text>
+                </View>
+              </ScrollView>
             </View>
           </View>
         )}
