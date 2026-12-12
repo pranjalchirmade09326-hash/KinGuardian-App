@@ -1,9 +1,18 @@
+import { useEffect } from 'react';
 import { View, ActivityIndicator, Platform } from 'react-native';
 import { Redirect } from 'expo-router';
 import { useAuth } from '../src/hooks/useAuth';
+import { APP_ORIGIN, getSiteMode } from '../src/utils/domainConfig';
 
 export default function IndexRoute() {
   const { isAuthenticated, isLoading, user } = useAuth();
+  const siteMode = getSiteMode();
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated && Platform.OS === 'web' && siteMode === 'marketing') {
+      window.location.href = APP_ORIGIN;
+    }
+  }, [isLoading, isAuthenticated, siteMode]);
 
   if (isLoading) {
     return (
@@ -14,7 +23,10 @@ export default function IndexRoute() {
   }
 
   if (!isAuthenticated) {
-    return <Redirect href={Platform.OS === 'web' ? '/(auth)/landing' : '/(auth)/sign-in'} />;
+    if (Platform.OS === 'web' && siteMode !== 'app') {
+      return <Redirect href="/(auth)/landing" />;
+    }
+    return <Redirect href="/(auth)/sign-in" />;
   }
 
   if (user?.role === 'parent') {

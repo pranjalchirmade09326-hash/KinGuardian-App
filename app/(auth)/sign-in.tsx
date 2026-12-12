@@ -16,6 +16,7 @@ import { ArrowLeft, Eye, EyeOff, AlertCircle } from 'lucide-react-native';
 import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
 import { useAuth } from '../../src/hooks/useAuth';
 import { signInSchema } from '../../src/utils/validation';
+import { navigateToMarketing } from '../../src/utils/domainConfig';
 
 export default function SignInScreen() {
   const router = useRouter();
@@ -104,7 +105,7 @@ export default function SignInScreen() {
         >
           {isWeb ? (
             <TouchableOpacity
-              onPress={() => router.push('/(auth)/landing')}
+              onPress={() => navigateToMarketing(router)}
               className="p-1.5 rounded-full active:bg-neutral-100 -ml-1.5"
             >
               <ArrowLeft size={20} color="#1c1c1e" />

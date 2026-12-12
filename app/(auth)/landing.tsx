@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
+import { navigateToApp } from '../../src/utils/domainConfig';
 import Svg, { Path, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import {
   Sparkles,
@@ -75,10 +76,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return;
     }
-    router.push({
-      pathname: '/(auth)/sign-up',
-      params: { selectedPlan: 'Family Shield' }
-    });
+    navigateToApp(router, '/(auth)/sign-up', { selectedPlan: 'Family Shield' });
   };
 
   const stats = [
@@ -396,7 +394,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
 
             {!isMobile && (
               <TouchableOpacity
-                onPress={() => router.push('/(auth)/sign-in')}
+                onPress={() => navigateToApp(router, '/(auth)/sign-in')}
                 activeOpacity={0.8}
                 style={{
                   paddingHorizontal: 16,
@@ -412,7 +410,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             )}
 
             <TouchableOpacity
-              onPress={() => router.push('/(auth)/sign-up')}
+              onPress={() => navigateToApp(router, '/(auth)/sign-up')}
               activeOpacity={0.88}
               style={{
                 paddingHorizontal: isMobile ? 12 : 18,
@@ -503,7 +501,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               <TouchableOpacity
                 onPress={() => {
                   setMobileMenuOpen(false);
-                  router.push('/(auth)/sign-in');
+                  navigateToApp(router, '/(auth)/sign-in');
                 }}
                 style={{
                   flex: 1,
@@ -520,7 +518,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               <TouchableOpacity
                 onPress={() => {
                   setMobileMenuOpen(false);
-                  router.push('/(auth)/sign-up');
+                  navigateToApp(router, '/(auth)/sign-up');
                 }}
                 style={{
                   flex: 1,
@@ -655,7 +653,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               }}
             >
               <TouchableOpacity
-                onPress={() => router.push('/(auth)/sign-up')}
+                onPress={() => navigateToApp(router, '/(auth)/sign-up')}
                 activeOpacity={0.88}
                 style={{
                   backgroundColor: '#007aff',
@@ -1756,7 +1754,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                     </View>
 
                     <TouchableOpacity
-                      onPress={() => router.push('/(auth)/sign-up')}
+                      onPress={() => navigateToApp(router, '/(auth)/sign-up')}
                       activeOpacity={0.88}
                       style={{
                         paddingVertical: 13,
@@ -2255,7 +2253,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               in India.
             </Text>
             <TouchableOpacity
-              onPress={() => router.push('/(auth)/sign-up')}
+              onPress={() => navigateToApp(router, '/(auth)/sign-up')}
               activeOpacity={0.9}
               style={{
                 marginTop: 28,
@@ -2368,10 +2366,10 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                 <TouchableOpacity onPress={() => router.push('/(auth)/about')}>
                   <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>About Our Mission</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => router.push('/(auth)/sign-up')}>
+                <TouchableOpacity onPress={() => navigateToApp(router, '/(auth)/sign-up')}>
                   <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Start 14-Day Free Trial</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => router.push('/(auth)/sign-in')}>
+                <TouchableOpacity onPress={() => navigateToApp(router, '/(auth)/sign-in')}>
                   <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Overseas Family Portal</Text>
                 </TouchableOpacity>
               </View>

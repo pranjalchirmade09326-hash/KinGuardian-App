@@ -2,6 +2,7 @@ import { View, Text, TouchableOpacity, ScrollView, useWindowDimensions } from 'r
 import { useRouter } from 'expo-router';
 import { Check, ChevronLeft } from 'lucide-react-native';
 import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
+import { navigateToApp } from '../../src/utils/domainConfig';
 
 export default function PricingScreen() {
   const router = useRouter();
@@ -91,7 +92,7 @@ export default function PricingScreen() {
         <View style={{ flexDirection: 'row', gap: isMobile ? 8 : 12 }}>
           {!isMobile && (
             <TouchableOpacity
-              onPress={() => router.push('/(auth)/sign-in')}
+              onPress={() => navigateToApp(router, '/(auth)/sign-in')}
               style={{
                 paddingHorizontal: 16,
                 paddingVertical: 8,
@@ -104,7 +105,7 @@ export default function PricingScreen() {
             </TouchableOpacity>
           )}
           <TouchableOpacity
-            onPress={() => router.push('/(auth)/sign-up')}
+            onPress={() => navigateToApp(router, '/(auth)/sign-up')}
             style={{
               paddingHorizontal: isMobile ? 14 : 18,
               paddingVertical: 8,
@@ -251,10 +252,7 @@ export default function PricingScreen() {
 
                 <TouchableOpacity
                   onPress={() =>
-                    router.push({
-                      pathname: '/(auth)/sign-up',
-                      params: { selectedPlan: plan.name }
-                    })
+                    navigateToApp(router, '/(auth)/sign-up', { selectedPlan: plan.name })
                   }
                   style={{
                     marginTop: 28,

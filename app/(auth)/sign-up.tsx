@@ -24,6 +24,7 @@ import {
 import { useAuth } from '../../src/hooks/useAuth';
 import { signUpSchema } from '../../src/utils/validation';
 import { UserRole } from '../../src/types/auth';
+import { navigateToMarketing } from '../../src/utils/domainConfig';
 
 export default function SignUpScreen() {
   const router = useRouter();
@@ -142,7 +143,7 @@ export default function SignUpScreen() {
         >
           {isWeb ? (
             <TouchableOpacity
-              onPress={() => router.push('/(auth)/landing')}
+              onPress={() => navigateToMarketing(router)}
               className="p-1.5 rounded-full active:bg-neutral-100 -ml-1.5"
             >
               <ArrowLeft size={20} color="#1c1c1e" />

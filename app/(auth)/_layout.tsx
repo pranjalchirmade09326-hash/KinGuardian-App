@@ -1,8 +1,10 @@
 import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
+import { getSiteMode } from '../../src/utils/domainConfig';
 
 export const unstable_settings = {
-  initialRouteName: Platform.OS === 'web' ? 'landing' : 'sign-in'
+  initialRouteName:
+    Platform.OS === 'web' && getSiteMode() !== 'app' ? 'landing' : 'sign-in'
 };
 
 export default function AuthLayout() {
