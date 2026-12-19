@@ -9,7 +9,6 @@ from fastapi import APIRouter, Query, Response, status
 from pydantic import BaseModel
 
 from src.db.pool import query
-
 from src.middleware.errors import AppError
 from src.models.alert_model import AlertModel
 from src.models.contact_model import ContactModel

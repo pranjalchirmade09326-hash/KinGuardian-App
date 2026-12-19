@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
 import logging
-from pathlib import Path
 import re
 import sys
+from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Header, status
 from pydantic import BaseModel, Field
@@ -185,6 +185,7 @@ async def ask_ai(
 
     if payload.subjectId and re.match(r"^[0-9a-fA-F-]{36}$", payload.subjectId) and authorization:
         from datetime import timezone
+
         from src.routes.care import require_authenticated_session
 
         session = await require_authenticated_session(authorization)
@@ -646,7 +647,9 @@ async def speech_to_text(payload: SttRequest) -> dict:
     try:
         audio_bytes = base64.b64decode(raw_b64)
     except Exception as exc:
-        raise AppError(f"Invalid audio encoding: {exc}", status.HTTP_400_BAD_REQUEST, "INVALID_AUDIO")
+        raise AppError(
+            status.HTTP_400_BAD_REQUEST, "INVALID_AUDIO", f"Invalid audio encoding: {exc}"
+        ) from exc
 
     ext = "wav" if "wav" in payload.mime_type else ("mp4" if "mp4" in payload.mime_type or "m4a" in payload.mime_type else "webm")
     try:
@@ -660,9 +663,9 @@ async def speech_to_text(payload: SttRequest) -> dict:
         if resp.status_code >= 400:
             logger.warning("Sarvam STT failed (%s): %s", resp.status_code, resp.text[:300])
             raise AppError(
-                "Speech recognition failed. Please try speaking again.",
                 status.HTTP_502_BAD_GATEWAY,
                 "STT_FAILED",
+                "Speech recognition failed. Please try speaking again.",
             )
         body = resp.json()
         transcript = (body.get("transcript") or "").strip()
@@ -677,4 +680,6 @@ async def speech_to_text(payload: SttRequest) -> dict:
         raise
     except Exception as exc:
         logger.warning("Sarvam STT error: %s", exc)
-        raise AppError("Speech recognition service unavailable.", status.HTTP_502_BAD_GATEWAY, "STT_ERROR")
+        raise AppError(
+            status.HTTP_502_BAD_GATEWAY, "STT_ERROR", "Speech recognition service unavailable."
+        ) from exc

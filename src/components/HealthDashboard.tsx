@@ -84,18 +84,32 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   const rawCoordinatorHour = Number(
     now.toLocaleString('en-US', { timeZone: coordinatorTz, hour: '2-digit', hour12: false })
   );
-  const coordinatorHour = Number.isFinite(rawCoordinatorHour) ? rawCoordinatorHour % 24 : now.getHours();
+  const coordinatorHour = Number.isFinite(rawCoordinatorHour)
+    ? rawCoordinatorHour % 24
+    : now.getHours();
   const greeting =
-    coordinatorHour < 12 ? 'Good morning' : coordinatorHour < 17 ? 'Good afternoon' : 'Good evening';
+    coordinatorHour < 12
+      ? 'Good morning'
+      : coordinatorHour < 17
+        ? 'Good afternoon'
+        : 'Good evening';
 
   const rawParentMembers = people.filter((p) => {
     const rel = (p.relationship || p.relation || '').toLowerCase();
     return (
       p.id === 'dad' ||
       p.id === 'mom' ||
-      ['father', 'mother', 'dad', 'mom', 'parent', 'papa', 'mummy', 'grandfather', 'grandmother'].some(
-        (role) => rel.includes(role)
-      )
+      [
+        'father',
+        'mother',
+        'dad',
+        'mom',
+        'parent',
+        'papa',
+        'mummy',
+        'grandfather',
+        'grandmother'
+      ].some((role) => rel.includes(role))
     );
   });
   const seenParentKeys = new Set<string>();
@@ -166,7 +180,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   }
 
   const unresolvedAlerts = context?.activeAlerts?.filter((a) => a.status !== 'resolved') || [];
-  const [homeDataStatus, setHomeDataStatus] = useState<'reassurance' | 'no_recent_data' | null>(null);
+  const [homeDataStatus, setHomeDataStatus] = useState<'reassurance' | 'no_recent_data' | null>(
+    null
+  );
   const [homeGuardianMoment, setHomeGuardianMoment] = useState<{
     id: string;
     subject_name?: string;
@@ -280,7 +296,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   const hasLocalEvents =
     (context?.healthEvents?.length || 0) > 0 ||
-    (context?.syncLogs?.some((s) => s.status === 'success') || false) ||
+    context?.syncLogs?.some((s) => s.status === 'success') ||
+    false ||
     (context?.bpHistory?.length || 0) > 0 ||
     (context?.glucoseHistory?.length || 0) > 0 ||
     homeCheckins.length > 0;
@@ -324,7 +341,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </TouchableOpacity>
           </View>
         </View>
-
       </View>
 
       <ScrollView
@@ -515,7 +531,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <View className="flex-row items-center gap-2">
                   <AlertTriangle size={15} color="#ff9500" />
                   <Text className="text-xs font-bold text-neutral-800">
-                    Something changed with {activeGuardianMoment.subject_name || primaryParentFirstName}
+                    Something changed with{' '}
+                    {activeGuardianMoment.subject_name || primaryParentFirstName}
                   </Text>
                 </View>
                 <View className="bg-orange-50 px-2.5 py-0.5 rounded-full">
@@ -658,7 +675,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   Connect your parents to start monitoring.
                 </Text>
                 <Text className="text-xs text-neutral-500 leading-normal">
-                  Add your father or mother's profile in India to track vitals, medications, and WhatsApp check-ins.
+                  Add your father or mother's profile in India to track vitals, medications, and
+                  WhatsApp check-ins.
                 </Text>
               </View>
               <TouchableOpacity
@@ -692,7 +710,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
               <View className="pt-2 border-t border-neutral-100 flex-row items-center justify-between">
                 <Text className="text-[9px] font-bold text-neutral-400">
-                  {hasRecentEvents ? 'Connected devices synced' : 'Awaiting first check-in or wearable sync'}
+                  {hasRecentEvents
+                    ? 'Connected devices synced'
+                    : 'Awaiting first check-in or wearable sync'}
                 </Text>
                 <Text className="text-[9px] font-bold text-neutral-400">
                   {hasRecentEvents ? 'Last updated: Just now' : 'No active alerts'}
@@ -739,10 +759,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                           context?.isDemoAccount ||
                           Boolean(person.lastCheckIn) ||
                           Boolean(person.wellbeingStatus) ||
-                          (context?.medications?.some(
-                            (m) => m.personId === person.id || m.personId === person.backendSubjectId
+                          context?.medications?.some(
+                            (m) =>
+                              m.personId === person.id || m.personId === person.backendSubjectId
                           ) ||
-                            false);
+                          false;
                         const statusColorClass =
                           person.wellbeingStatus === 'attention'
                             ? 'text-[#ff3b30]'
@@ -772,407 +793,437 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
         {/* Today's Care Checklist */}
         {people.length > 0 && (
-        <>
-        <View className="space-y-2">
-          <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider pl-1">
-            Today's Care tasks
-          </Text>
+          <>
+            <View className="space-y-2">
+              <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider pl-1">
+                Today's Care tasks
+              </Text>
 
-          <View className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4">
-            {/* Meds task (COORD-004: Medication status & next action on Home) */}
-            {(() => {
-              const dbPendingMed =
-                homeMedications.find((m) => m.status === 'pending' || m.status === 'missed') ||
-                homeMedications[0];
-              const ctxPendingMed =
-                context?.medications?.find(
-                  (m) => m.status === 'upcoming' || m.status === 'missed'
-                ) || context?.medications?.[0];
-              if (!dbPendingMed && !ctxPendingMed && !context?.isDemoAccount) {
-                return (
-                  <View className="flex-row items-center justify-between">
-                    <View className="flex-row items-center gap-3 flex-1 pr-2">
-                      <View className="w-8 h-8 rounded-full bg-[#eff6ff] items-center justify-center shrink-0">
-                        <Pill size={14} color="#007aff" />
+              <View className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4">
+                {/* Meds task (COORD-004: Medication status & next action on Home) */}
+                {(() => {
+                  const dbPendingMed =
+                    homeMedications.find((m) => m.status === 'pending' || m.status === 'missed') ||
+                    homeMedications[0];
+                  const ctxPendingMed =
+                    context?.medications?.find(
+                      (m) => m.status === 'upcoming' || m.status === 'missed'
+                    ) || context?.medications?.[0];
+                  if (!dbPendingMed && !ctxPendingMed && !context?.isDemoAccount) {
+                    return (
+                      <View className="flex-row items-center justify-between">
+                        <View className="flex-row items-center gap-3 flex-1 pr-2">
+                          <View className="w-8 h-8 rounded-full bg-[#eff6ff] items-center justify-center shrink-0">
+                            <Pill size={14} color="#007aff" />
+                          </View>
+                          <View className="flex-1">
+                            <Text className="text-xs font-bold text-neutral-800">
+                              Medication ({primaryParentFirstName})
+                            </Text>
+                            <Text className="text-[10px] text-neutral-400 font-semibold">
+                              No prescriptions added yet
+                            </Text>
+                          </View>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => onOpenQuickActions('add_med')}
+                          className="bg-blue-50 px-3 py-1.5 rounded-lg"
+                        >
+                          <Text className="text-[10px] font-bold text-[#007aff]">+ Add</Text>
+                        </TouchableOpacity>
                       </View>
-                      <View className="flex-1">
-                        <Text className="text-xs font-bold text-neutral-800">
-                          Medication ({primaryParentFirstName})
-                        </Text>
-                        <Text className="text-[10px] text-neutral-400 font-semibold">
-                          No prescriptions added yet
-                        </Text>
+                    );
+                  }
+                  const medBaseName =
+                    dbPendingMed?.medication_name || ctxPendingMed?.name || 'Atorvastatin';
+                  const medDose = dbPendingMed?.dose || ctxPendingMed?.dose || '20mg';
+                  const medName = `${medBaseName}${medDose ? ` ${medDose}` : ''}`;
+                  const medSchedule =
+                    dbPendingMed?.scheduled_time ||
+                    ctxPendingMed?.scheduledTime ||
+                    'Evening dosage';
+                  const medStatus = dbPendingMed
+                    ? dbPendingMed.status
+                    : ctxPendingMed
+                      ? ctxPendingMed.status
+                      : isAtorvastatinTaken
+                        ? 'taken'
+                        : 'pending';
+                  const isMedTaken = medStatus === 'taken';
+                  const isMedMissed = medStatus === 'missed';
+
+                  return (
+                    <View className="space-y-2.5">
+                      <View className="flex-row items-start gap-3">
+                        <View className="w-8 h-8 rounded-full bg-[#eff6ff] items-center justify-center shrink-0">
+                          <Pill size={14} color="#007aff" />
+                        </View>
+                        <View className="flex-1 space-y-0.5">
+                          <Text className="text-xs font-bold text-neutral-800">
+                            Medication ({primaryParentFirstName})
+                          </Text>
+                          <Text className="text-[10px] text-neutral-500 font-semibold">
+                            {medName} • {medSchedule}
+                          </Text>
+                        </View>
+                        <View
+                          className={`px-2.5 py-0.5 rounded-full ${
+                            isMedTaken
+                              ? 'bg-emerald-50'
+                              : isMedMissed
+                                ? 'bg-red-50'
+                                : 'bg-orange-50'
+                          }`}
+                        >
+                          <Text
+                            className={`text-[8px] font-bold uppercase ${
+                              isMedTaken
+                                ? 'text-[#34c759]'
+                                : isMedMissed
+                                  ? 'text-[#ff3b30]'
+                                  : 'text-[#ff9500]'
+                            }`}
+                          >
+                            {isMedTaken ? 'Taken' : isMedMissed ? 'Due / Missed' : 'Due Today'}
+                          </Text>
+                        </View>
                       </View>
-                    </View>
-                    <TouchableOpacity
-                      onPress={() => onOpenQuickActions('add_med')}
-                      className="bg-blue-50 px-3 py-1.5 rounded-lg"
-                    >
-                      <Text className="text-[10px] font-bold text-[#007aff]">+ Add</Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              }
-              const medBaseName = dbPendingMed?.medication_name || ctxPendingMed?.name || 'Atorvastatin';
-              const medDose = dbPendingMed?.dose || ctxPendingMed?.dose || '20mg';
-              const medName = `${medBaseName}${medDose ? ` ${medDose}` : ''}`;
-              const medSchedule =
-                dbPendingMed?.scheduled_time || ctxPendingMed?.scheduledTime || 'Evening dosage';
-              const medStatus = dbPendingMed
-                ? dbPendingMed.status
-                : ctxPendingMed
-                  ? ctxPendingMed.status
-                  : isAtorvastatinTaken
-                    ? 'taken'
-                    : 'pending';
-              const isMedTaken = medStatus === 'taken';
-              const isMedMissed = medStatus === 'missed';
 
-              return (
-                <View className="space-y-2.5">
-                  <View className="flex-row items-start gap-3">
-                    <View className="w-8 h-8 rounded-full bg-[#eff6ff] items-center justify-center shrink-0">
-                      <Pill size={14} color="#007aff" />
-                    </View>
-                    <View className="flex-1 space-y-0.5">
-                      <Text className="text-xs font-bold text-neutral-800">
-                        Medication ({primaryParentFirstName})
-                      </Text>
-                      <Text className="text-[10px] text-neutral-500 font-semibold">
-                        {medName} • {medSchedule}
-                      </Text>
-                    </View>
-                    <View
-                      className={`px-2.5 py-0.5 rounded-full ${
-                        isMedTaken ? 'bg-emerald-50' : isMedMissed ? 'bg-red-50' : 'bg-orange-50'
-                      }`}
-                    >
-                      <Text
-                        className={`text-[8px] font-bold uppercase ${
-                          isMedTaken
-                            ? 'text-[#34c759]'
-                            : isMedMissed
-                              ? 'text-[#ff3b30]'
-                              : 'text-[#ff9500]'
-                        }`}
-                      >
-                        {isMedTaken ? 'Taken' : isMedMissed ? 'Due / Missed' : 'Due Today'}
-                      </Text>
-                    </View>
-                  </View>
+                      {!isMedTaken && (
+                        <View className="flex-row gap-2 pl-11">
+                          <TouchableOpacity
+                            onPress={() => {
+                              if (ctxPendingMed && context?.sendMedicationReminder) {
+                                context.sendMedicationReminder(ctxPendingMed.id);
+                              } else {
+                                onRemindDad();
+                              }
+                            }}
+                            className="bg-[#007aff] px-3 py-1.5 rounded-lg active:scale-95"
+                          >
+                            <Text className="text-white text-[10px] font-bold">
+                              Remind {primaryParentFirstName}
+                            </Text>
+                          </TouchableOpacity>
 
-                  {!isMedTaken && (
-                    <View className="flex-row gap-2 pl-11">
-                      <TouchableOpacity
-                        onPress={() => {
-                          if (ctxPendingMed && context?.sendMedicationReminder) {
-                            context.sendMedicationReminder(ctxPendingMed.id);
-                          } else {
-                            onRemindDad();
-                          }
-                        }}
-                        className="bg-[#007aff] px-3 py-1.5 rounded-lg active:scale-95"
-                      >
-                        <Text className="text-white text-[10px] font-bold">
-                          Remind {primaryParentFirstName}
-                        </Text>
-                      </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => {
+                              openWhatsApp({
+                                phone: '9270756299',
+                                text: WhatsAppTemplates.medicationReminder(
+                                  primaryParentFirstName,
+                                  medBaseName,
+                                  medDose,
+                                  medSchedule
+                                )
+                              });
+                            }}
+                            className="bg-[#25D366] px-3 py-1.5 rounded-lg active:opacity-90"
+                          >
+                            <Text className="text-white text-[10px] font-bold">WhatsApp</Text>
+                          </TouchableOpacity>
 
-                      <TouchableOpacity
-                        onPress={() => {
-                          openWhatsApp({
-                            phone: '9270756299',
-                            text: WhatsAppTemplates.medicationReminder(
-                              primaryParentFirstName,
-                              medBaseName,
-                              medDose,
-                              medSchedule
-                            )
-                          });
-                        }}
-                        className="bg-[#25D366] px-3 py-1.5 rounded-lg active:opacity-90"
-                      >
-                        <Text className="text-white text-[10px] font-bold">WhatsApp</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        onPress={onViewMedication}
-                        className="bg-neutral-100 px-3 py-1.5 rounded-lg active:scale-95"
-                      >
-                        <Text className="text-neutral-700 text-[10px] font-bold">Care Plan</Text>
-                      </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={onViewMedication}
+                            className="bg-neutral-100 px-3 py-1.5 rounded-lg active:scale-95"
+                          >
+                            <Text className="text-neutral-700 text-[10px] font-bold">
+                              Care Plan
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
                     </View>
-                  )}
-                </View>
-              );
-            })()}
+                  );
+                })()}
 
-            {/* Appointment task (COORD-005: Local parent time & timezone context) */}
-            {(() => {
-              const dbAppt = homeAppointments[0];
-              const ctxAppt = context?.appointments?.[0];
-              if (!dbAppt && !ctxAppt && !context?.isDemoAccount) {
-                return (
-                  <View className="flex-row items-center justify-between border-t border-neutral-100 pt-3.5">
-                    <View className="flex-row items-center gap-3 flex-1 pr-2">
+                {/* Appointment task (COORD-005: Local parent time & timezone context) */}
+                {(() => {
+                  const dbAppt = homeAppointments[0];
+                  const ctxAppt = context?.appointments?.[0];
+                  if (!dbAppt && !ctxAppt && !context?.isDemoAccount) {
+                    return (
+                      <View className="flex-row items-center justify-between border-t border-neutral-100 pt-3.5">
+                        <View className="flex-row items-center gap-3 flex-1 pr-2">
+                          <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
+                            <Calendar size={14} color="#ff3b30" />
+                          </View>
+                          <View className="flex-1">
+                            <Text className="text-xs font-bold text-neutral-800">Appointment</Text>
+                            <Text className="text-[10px] text-neutral-400 font-semibold">
+                              No upcoming appointments scheduled
+                            </Text>
+                          </View>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => onOpenQuickActions('add_appt')}
+                          className="bg-blue-50 px-3 py-1.5 rounded-lg"
+                        >
+                          <Text className="text-[10px] font-bold text-[#007aff]">+ Add</Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  }
+                  const apptTitle =
+                    dbAppt?.title ||
+                    (ctxAppt
+                      ? `${ctxAppt.specialty} (${ctxAppt.doctorName})`
+                      : 'Cardiology Video Visit');
+                  const apptTimeZone =
+                    dbAppt?.subject_timezone ||
+                    dad?.timezone ||
+                    getTimezoneForLocation(
+                      dbAppt?.subject_city || dad?.city,
+                      dad?.country || 'India'
+                    );
+                  const apptCity = dbAppt?.subject_city || dad?.city || 'Chennai';
+                  const parentZoneAbbr = getTimezoneAbbreviation(now, apptTimeZone) || 'IST';
+                  const coordZoneAbbr = getTimezoneAbbreviation(now, coordinatorTz) || 'Local';
+
+                  let parentTimeLabel =
+                    currentScenario === 'upcoming-appointment'
+                      ? `Tomorrow 4:00 PM ${parentZoneAbbr}`
+                      : `Tomorrow 10:30 AM ${parentZoneAbbr}`;
+                  let coordTimeLabel: string | null = null;
+
+                  if (dbAppt?.scheduled_at) {
+                    const apptDate = new Date(dbAppt.scheduled_at);
+                    if (!Number.isNaN(apptDate.getTime())) {
+                      const formattedParent = formatTimeForParent(
+                        dbAppt.scheduled_at,
+                        apptTimeZone
+                      );
+                      const dateLabel = apptDate.toLocaleDateString('en-US', {
+                        timeZone: apptTimeZone,
+                        month: 'short',
+                        day: 'numeric'
+                      });
+                      parentTimeLabel = `${dateLabel}, ${formattedParent} ${parentZoneAbbr}`;
+                      if (coordinatorTz !== apptTimeZone) {
+                        const formattedCoord = formatTimeForParent(
+                          dbAppt.scheduled_at,
+                          coordinatorTz
+                        );
+                        coordTimeLabel = `Your time: ${formattedCoord} ${coordZoneAbbr}`;
+                      }
+                    }
+                  } else if (ctxAppt?.date || ctxAppt?.time) {
+                    parentTimeLabel = `${[ctxAppt.date, ctxAppt.time].filter(Boolean).join(', ')} ${parentZoneAbbr}`;
+                  }
+
+                  return (
+                    <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
                       <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
                         <Calendar size={14} color="#ff3b30" />
                       </View>
-                      <View className="flex-1">
+                      <View className="flex-1 space-y-0.5">
                         <Text className="text-xs font-bold text-neutral-800">Appointment</Text>
-                        <Text className="text-[10px] text-neutral-400 font-semibold">
-                          No upcoming appointments scheduled
+                        <Text className="text-[10px] text-neutral-600 font-semibold">
+                          {apptTitle} • {parentTimeLabel}
+                        </Text>
+                        <Text className="text-[10px] text-[#007aff] font-semibold">
+                          Parent local time ({apptCity}, {apptTimeZone})
+                          {coordTimeLabel ? ` • ${coordTimeLabel}` : ''}
+                        </Text>
+                        {(currentScenario === 'upcoming-appointment' ||
+                          Boolean(dbAppt || ctxAppt)) && (
+                          <TouchableOpacity
+                            onPress={() => router.push(`/parent/${dad?.id || 'dad'}/prepare`)}
+                            className="bg-[#007aff] px-3.5 py-2 rounded-xl self-start mt-2 active:scale-95"
+                          >
+                            <Text className="text-white text-[10px] font-bold uppercase">
+                              Prepare for appointment
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                      <View className="bg-blue-50 px-2 py-0.5 rounded-full">
+                        <Text className="text-[8px] font-bold text-[#007aff] uppercase">
+                          Scheduled
                         </Text>
                       </View>
                     </View>
-                    <TouchableOpacity
-                      onPress={() => onOpenQuickActions('add_appt')}
-                      className="bg-blue-50 px-3 py-1.5 rounded-lg"
-                    >
-                      <Text className="text-[10px] font-bold text-[#007aff]">+ Add</Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              }
-              const apptTitle =
-                dbAppt?.title ||
-                (ctxAppt ? `${ctxAppt.specialty} (${ctxAppt.doctorName})` : 'Cardiology Video Visit');
-              const apptTimeZone =
-                dbAppt?.subject_timezone ||
-                dad?.timezone ||
-                getTimezoneForLocation(dbAppt?.subject_city || dad?.city, dad?.country || 'India');
-              const apptCity = dbAppt?.subject_city || dad?.city || 'Chennai';
-              const parentZoneAbbr = getTimezoneAbbreviation(now, apptTimeZone) || 'IST';
-              const coordZoneAbbr = getTimezoneAbbreviation(now, coordinatorTz) || 'Local';
+                  );
+                })()}
 
-              let parentTimeLabel =
-                currentScenario === 'upcoming-appointment'
-                  ? `Tomorrow 4:00 PM ${parentZoneAbbr}`
-                  : `Tomorrow 10:30 AM ${parentZoneAbbr}`;
-              let coordTimeLabel: string | null = null;
-
-              if (dbAppt?.scheduled_at) {
-                const apptDate = new Date(dbAppt.scheduled_at);
-                if (!Number.isNaN(apptDate.getTime())) {
-                  const formattedParent = formatTimeForParent(dbAppt.scheduled_at, apptTimeZone);
-                  const dateLabel = apptDate.toLocaleDateString('en-US', {
-                    timeZone: apptTimeZone,
-                    month: 'short',
-                    day: 'numeric'
-                  });
-                  parentTimeLabel = `${dateLabel}, ${formattedParent} ${parentZoneAbbr}`;
-                  if (coordinatorTz !== apptTimeZone) {
-                    const formattedCoord = formatTimeForParent(dbAppt.scheduled_at, coordinatorTz);
-                    coordTimeLabel = `Your time: ${formattedCoord} ${coordZoneAbbr}`;
+                {/* Care Task item */}
+                {(() => {
+                  const activeTask = context?.careTasks?.[0];
+                  if (!activeTask && !context?.isDemoAccount) {
+                    return (
+                      <View className="flex-row items-center justify-between border-t border-neutral-100 pt-3.5">
+                        <View className="flex-row items-center gap-3 flex-1 pr-2">
+                          <View className="w-8 h-8 rounded-full bg-emerald-50 items-center justify-center shrink-0">
+                            <Activity size={14} color="#34c759" />
+                          </View>
+                          <View className="flex-1">
+                            <Text className="text-xs font-bold text-neutral-800">Care task</Text>
+                            <Text className="text-[10px] text-neutral-400 font-semibold">
+                              No care tasks assigned yet
+                            </Text>
+                          </View>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => router.push('/(coordinator)/care')}
+                          className="bg-emerald-50 px-3 py-1.5 rounded-lg"
+                        >
+                          <Text className="text-[10px] font-bold text-[#34c759]">Open Care</Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
                   }
-                }
-              } else if (ctxAppt?.date || ctxAppt?.time) {
-                parentTimeLabel = `${[ctxAppt.date, ctxAppt.time].filter(Boolean).join(', ')} ${parentZoneAbbr}`;
-              }
-
-              return (
-                <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-                  <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
-                    <Calendar size={14} color="#ff3b30" />
-                  </View>
-                  <View className="flex-1 space-y-0.5">
-                    <Text className="text-xs font-bold text-neutral-800">Appointment</Text>
-                    <Text className="text-[10px] text-neutral-600 font-semibold">
-                      {apptTitle} • {parentTimeLabel}
-                    </Text>
-                    <Text className="text-[10px] text-[#007aff] font-semibold">
-                      Parent local time ({apptCity}, {apptTimeZone})
-                      {coordTimeLabel ? ` • ${coordTimeLabel}` : ''}
-                    </Text>
-                    {(currentScenario === 'upcoming-appointment' || Boolean(dbAppt || ctxAppt)) && (
-                      <TouchableOpacity
-                        onPress={() => router.push(`/parent/${dad?.id || 'dad'}/prepare`)}
-                        className="bg-[#007aff] px-3.5 py-2 rounded-xl self-start mt-2 active:scale-95"
-                      >
-                        <Text className="text-white text-[10px] font-bold uppercase">
-                          Prepare for appointment
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                  <View className="bg-blue-50 px-2 py-0.5 rounded-full">
-                    <Text className="text-[8px] font-bold text-[#007aff] uppercase">Scheduled</Text>
-                  </View>
-                </View>
-              );
-            })()}
-
-            {/* Care Task item */}
-            {(() => {
-              const activeTask = context?.careTasks?.[0];
-              if (!activeTask && !context?.isDemoAccount) {
-                return (
-                  <View className="flex-row items-center justify-between border-t border-neutral-100 pt-3.5">
-                    <View className="flex-row items-center gap-3 flex-1 pr-2">
+                  return (
+                    <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
                       <View className="w-8 h-8 rounded-full bg-emerald-50 items-center justify-center shrink-0">
                         <Activity size={14} color="#34c759" />
                       </View>
-                      <View className="flex-1">
+                      <View className="flex-1 space-y-0.5">
                         <Text className="text-xs font-bold text-neutral-800">Care task</Text>
                         <Text className="text-[10px] text-neutral-400 font-semibold">
-                          No care tasks assigned yet
+                          {activeTask?.title || 'Verify afternoon hydration checklist'}
+                        </Text>
+                      </View>
+                      <View className="bg-emerald-50 px-2 py-0.5 rounded-full">
+                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">
+                          {activeTask?.assignedTo || 'Suresh'}
                         </Text>
                       </View>
                     </View>
-                    <TouchableOpacity
-                      onPress={() => router.push('/(coordinator)/care')}
-                      className="bg-emerald-50 px-3 py-1.5 rounded-lg"
-                    >
-                      <Text className="text-[10px] font-bold text-[#34c759]">Open Care</Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              }
-              return (
-                <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-                  <View className="w-8 h-8 rounded-full bg-emerald-50 items-center justify-center shrink-0">
-                    <Activity size={14} color="#34c759" />
-                  </View>
-                  <View className="flex-1 space-y-0.5">
-                    <Text className="text-xs font-bold text-neutral-800">Care task</Text>
-                    <Text className="text-[10px] text-neutral-400 font-semibold">
-                      {activeTask?.title || 'Verify afternoon hydration checklist'}
-                    </Text>
-                  </View>
-                  <View className="bg-emerald-50 px-2 py-0.5 rounded-full">
-                    <Text className="text-[8px] font-bold text-[#34c759] uppercase">
-                      {activeTask?.assignedTo || 'Suresh'}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })()}
-          </View>
-        </View>
-
-        {/* Recent Updates History Log */}
-        <View className="space-y-2">
-          <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider pl-1">
-            Recent updates
-          </Text>
-
-          <View className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4">
-            {/* Update 1: Parent Checked In */}
-            <View className="space-y-3">
-              <View className="flex-row justify-between items-start">
-                <View className="flex-row items-center gap-2">
-                  <View className="w-1.5 h-1.5 rounded-full bg-[#007aff] shrink-0" />
-                  <Text className="text-xs font-bold text-neutral-850">
-                    {primaryParentFirstName} checked in
-                  </Text>
-                </View>
-                <Text className="text-[10px] text-neutral-400 font-bold uppercase">
-                  {homeCheckins[0]?.recorded_at
-                    ? formatTimeForCoordinator(
-                        homeCheckins[0].recorded_at,
-                        primaryParentFirstName,
-                        dad?.city || 'Chennai',
-                        coordinatorTz
-                      )
-                    : 'No check-in yet'}
-                </Text>
-              </View>
-
-              <View className="bg-neutral-50 p-3 rounded-xl border border-neutral-100 space-y-1">
-                <Text className="text-xs text-neutral-700">
-                  Feeling:{' '}
-                  <Text className="font-bold text-[#34c759]">
-                    {homeCheckins[0]?.feeling === 'okay'
-                      ? 'Okay'
-                      : homeCheckins[0]?.feeling === 'not_well'
-                        ? 'Not well'
-                        : homeCheckins[0]?.feeling === 'good'
-                          ? 'Good'
-                          : feelingText}
-                  </Text>
-                </Text>
-                {homeCheckins[0]?.recorded_at && coordinatorTz !== parentTz ? (
-                  <Text className="text-[10px] text-[#007aff] font-semibold">
-                    Parent local time:{' '}
-                    {formatTimeForParent(homeCheckins[0].recorded_at, parentTz)}{' '}
-                    {getTimezoneAbbreviation(new Date(homeCheckins[0].recorded_at), parentTz)} (
-                    {parentTz})
-                  </Text>
-                ) : null}
-                {homeCheckins[0]?.note ? (
-                  <Text className="text-xs text-neutral-500">
-                    Context: {homeCheckins[0].note}
-                  </Text>
-                ) : null}
-              </View>
-
-              <View className="flex-row gap-2.5 pt-0.5">
-                <TouchableOpacity
-                  onPress={onOpenCheckIn}
-                  className="flex-1 bg-[#eff6ff] py-2 rounded-xl items-center justify-center active:scale-95"
-                >
-                  <Text className="text-[10px] font-bold text-[#007aff] uppercase">
-                    Call {primaryParentFirstName}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => router.push('/ask')}
-                  className="flex-1 bg-[#eff6ff] py-2 rounded-xl items-center justify-center active:scale-95"
-                >
-                  <Text className="text-[10px] font-bold text-[#007aff] uppercase">
-                    Message {primaryParentFirstName}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => router.push('/records')}
-                  className="flex-1 bg-[#eff6ff] py-2 rounded-xl items-center justify-center active:scale-95"
-                >
-                  <Text className="text-[10px] font-bold text-[#007aff] uppercase">History</Text>
-                </TouchableOpacity>
+                  );
+                })()}
               </View>
             </View>
 
-            {/* Update 2 & 3: Demo-only placeholders, or live uploaded doc / completed task */}
-            {context?.documents && context.documents.length > 0 && (context.isDemoAccount || !['doc-1', 'doc-2', 'doc-3'].includes(context.documents[0].id)) ? (
-              <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-                <View className="w-1.5 h-1.5 rounded-full bg-[#34c759] mt-1.5 shrink-0" />
-                <View className="flex-1 space-y-0.5">
-                  <Text className="text-xs font-bold text-neutral-850">Document uploaded</Text>
-                  <Text className="text-[10px] text-neutral-400 font-semibold">
-                    {context.documents[0].name} • {context.documents[0].date}
-                  </Text>
-                </View>
-              </View>
-            ) : context?.isDemoAccount ? (
-              <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-                <View className="w-1.5 h-1.5 rounded-full bg-[#34c759] mt-1.5 shrink-0" />
-                <View className="flex-1 space-y-0.5">
-                  <Text className="text-xs font-bold text-neutral-850">Mom uploaded report</Text>
-                  <Text className="text-[10px] text-neutral-400 font-semibold">
-                    Fasting metabolic profile panel uploaded • Yesterday
-                  </Text>
-                </View>
-              </View>
-            ) : null}
+            {/* Recent Updates History Log */}
+            <View className="space-y-2">
+              <Text className="text-xs font-bold text-neutral-400 uppercase tracking-wider pl-1">
+                Recent updates
+              </Text>
 
-            {context?.isDemoAccount && (
-              <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
-                <View className="w-1.5 h-1.5 rounded-full bg-[#ff9500] mt-1.5 shrink-0" />
-                <View className="flex-1 space-y-0.5">
-                  <Text className="text-xs font-bold text-neutral-850">
-                    Caregiver confirmed appointment
-                  </Text>
-                  <Text className="text-[10px] text-neutral-400 font-semibold">
-                    Suresh Kumar verified hydration &amp; indoor walking path • Today
-                  </Text>
+              <View className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4">
+                {/* Update 1: Parent Checked In */}
+                <View className="space-y-3">
+                  <View className="flex-row justify-between items-start">
+                    <View className="flex-row items-center gap-2">
+                      <View className="w-1.5 h-1.5 rounded-full bg-[#007aff] shrink-0" />
+                      <Text className="text-xs font-bold text-neutral-850">
+                        {primaryParentFirstName} checked in
+                      </Text>
+                    </View>
+                    <Text className="text-[10px] text-neutral-400 font-bold uppercase">
+                      {homeCheckins[0]?.recorded_at
+                        ? formatTimeForCoordinator(
+                            homeCheckins[0].recorded_at,
+                            primaryParentFirstName,
+                            dad?.city || 'Chennai',
+                            coordinatorTz
+                          )
+                        : 'No check-in yet'}
+                    </Text>
+                  </View>
+
+                  <View className="bg-neutral-50 p-3 rounded-xl border border-neutral-100 space-y-1">
+                    <Text className="text-xs text-neutral-700">
+                      Feeling:{' '}
+                      <Text className="font-bold text-[#34c759]">
+                        {homeCheckins[0]?.feeling === 'okay'
+                          ? 'Okay'
+                          : homeCheckins[0]?.feeling === 'not_well'
+                            ? 'Not well'
+                            : homeCheckins[0]?.feeling === 'good'
+                              ? 'Good'
+                              : feelingText}
+                      </Text>
+                    </Text>
+                    {homeCheckins[0]?.recorded_at && coordinatorTz !== parentTz ? (
+                      <Text className="text-[10px] text-[#007aff] font-semibold">
+                        Parent local time:{' '}
+                        {formatTimeForParent(homeCheckins[0].recorded_at, parentTz)}{' '}
+                        {getTimezoneAbbreviation(new Date(homeCheckins[0].recorded_at), parentTz)} (
+                        {parentTz})
+                      </Text>
+                    ) : null}
+                    {homeCheckins[0]?.note ? (
+                      <Text className="text-xs text-neutral-500">
+                        Context: {homeCheckins[0].note}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <View className="flex-row gap-2.5 pt-0.5">
+                    <TouchableOpacity
+                      onPress={onOpenCheckIn}
+                      className="flex-1 bg-[#eff6ff] py-2 rounded-xl items-center justify-center active:scale-95"
+                    >
+                      <Text className="text-[10px] font-bold text-[#007aff] uppercase">
+                        Call {primaryParentFirstName}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => router.push('/ask')}
+                      className="flex-1 bg-[#eff6ff] py-2 rounded-xl items-center justify-center active:scale-95"
+                    >
+                      <Text className="text-[10px] font-bold text-[#007aff] uppercase">
+                        Message {primaryParentFirstName}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => router.push('/records')}
+                      className="flex-1 bg-[#eff6ff] py-2 rounded-xl items-center justify-center active:scale-95"
+                    >
+                      <Text className="text-[10px] font-bold text-[#007aff] uppercase">
+                        History
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
+
+                {/* Update 2 & 3: Demo-only placeholders, or live uploaded doc / completed task */}
+                {context?.documents &&
+                context.documents.length > 0 &&
+                (context.isDemoAccount ||
+                  !['doc-1', 'doc-2', 'doc-3'].includes(context.documents[0].id)) ? (
+                  <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
+                    <View className="w-1.5 h-1.5 rounded-full bg-[#34c759] mt-1.5 shrink-0" />
+                    <View className="flex-1 space-y-0.5">
+                      <Text className="text-xs font-bold text-neutral-850">Document uploaded</Text>
+                      <Text className="text-[10px] text-neutral-400 font-semibold">
+                        {context.documents[0].name} • {context.documents[0].date}
+                      </Text>
+                    </View>
+                  </View>
+                ) : context?.isDemoAccount ? (
+                  <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
+                    <View className="w-1.5 h-1.5 rounded-full bg-[#34c759] mt-1.5 shrink-0" />
+                    <View className="flex-1 space-y-0.5">
+                      <Text className="text-xs font-bold text-neutral-850">
+                        Mom uploaded report
+                      </Text>
+                      <Text className="text-[10px] text-neutral-400 font-semibold">
+                        Fasting metabolic profile panel uploaded • Yesterday
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+
+                {context?.isDemoAccount && (
+                  <View className="flex-row items-start gap-3 border-t border-neutral-100 pt-3.5">
+                    <View className="w-1.5 h-1.5 rounded-full bg-[#ff9500] mt-1.5 shrink-0" />
+                    <View className="flex-1 space-y-0.5">
+                      <Text className="text-xs font-bold text-neutral-850">
+                        Caregiver confirmed appointment
+                      </Text>
+                      <Text className="text-[10px] text-neutral-400 font-semibold">
+                        Suresh Kumar verified hydration &amp; indoor walking path • Today
+                      </Text>
+                    </View>
+                  </View>
+                )}
               </View>
-            )}
-          </View>
-        </View>
-        </>
+            </View>
+          </>
         )}
 
         {/* Quick Actions Action Grid (only when at least one parent exists) */}

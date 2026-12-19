@@ -1,4 +1,4 @@
-"""Infrastructure provider: Sarvam AI (sarvam-m) for Indian-language clinical AI."""
+"""Infrastructure provider: Sarvam AI (sarvam-105b) for Indian-language clinical AI."""
 
 from __future__ import annotations
 
@@ -26,13 +26,13 @@ def call_sarvam_sync(
 
     system_prompt = build_clinical_system_prompt(patient_name, current_bp, agent_role, language)
     payload = {
-        "model": "sarvam-m",
+        "model": "sarvam-105b",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": query},
         ],
         "temperature": 0.4,
-        "max_tokens": 450,
+        "max_tokens": 2048,
     }
     req = urllib.request.Request(
         "https://api.sarvam.ai/v1/chat/completions",
@@ -44,14 +44,14 @@ def call_sarvam_sync(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=25) as resp:
             body = json.loads(resp.read().decode("utf-8"))
         choices = body.get("choices") or []
         if not choices:
             return None
         content = ((choices[0].get("message") or {}).get("content") or "").strip()
         if content:
-            return strip_markdown(content), "sarvam-m"
+            return strip_markdown(content), "sarvam-105b"
     except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as exc:
         logger.warning("Sarvam AI call failed (%s), falling back to Gemini", exc)
     return None

@@ -59,7 +59,8 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
   const auth = useContext(AuthContext);
   const now = new Date();
   const hour = now.getHours();
-  const dynamicGreeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const dynamicGreeting =
+    hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const [profileName, setProfileName] = useState<string | null>(null);
   const [profileCity, setProfileCity] = useState<string | null>(null);
   const [, setLangTick] = useState<string>(getLanguage());
@@ -67,7 +68,8 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
   useEffect(() => {
     return subscribeLanguage((lang) => setLangTick(lang));
   }, []);
-  const parentDisplayName = profileName || auth?.user?.name?.split(' ')[0] || context?.primaryParentName || 'Parent';
+  const parentDisplayName =
+    profileName || auth?.user?.name?.split(' ')[0] || context?.primaryParentName || 'Parent';
 
   // Check-in state variables
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -78,8 +80,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
 
   // Google Fit Live Telemetry States (synced with shared observation context)
   const currentObs = context?.observations?.[context?.currentPersonId || 'dad'] as
-    | { steps?: string | number }
-    | undefined;
+    { steps?: string | number } | undefined;
   const isDemo = context?.isDemoAccount ?? false;
   const initialStepsRaw = currentObs?.steps ?? (isDemo ? 4200 : 0);
   const initialStepsNum =
@@ -558,10 +559,16 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
               <Pill size={20} color="#007aff" />
             </View>
             <View className="mt-2">
-              <Text maxFontSizeMultiplier={1.6} className="text-base font-extrabold text-neutral-900">
+              <Text
+                maxFontSizeMultiplier={1.6}
+                className="text-base font-extrabold text-neutral-900"
+              >
                 {t('parentHome.quickMedicines')}
               </Text>
-              <Text maxFontSizeMultiplier={1.5} className="text-[11px] text-neutral-500 font-semibold">
+              <Text
+                maxFontSizeMultiplier={1.5}
+                className="text-[11px] text-neutral-500 font-semibold"
+              >
                 Today's doses
               </Text>
             </View>
@@ -580,10 +587,16 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
               <Calendar size={20} color="#e11d48" />
             </View>
             <View className="mt-2">
-              <Text maxFontSizeMultiplier={1.6} className="text-base font-extrabold text-neutral-900">
+              <Text
+                maxFontSizeMultiplier={1.6}
+                className="text-base font-extrabold text-neutral-900"
+              >
                 {t('parentHome.quickAppointments')}
               </Text>
-              <Text maxFontSizeMultiplier={1.5} className="text-[11px] text-neutral-500 font-semibold">
+              <Text
+                maxFontSizeMultiplier={1.5}
+                className="text-[11px] text-neutral-500 font-semibold"
+              >
                 Doctor visits
               </Text>
             </View>
@@ -602,10 +615,16 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
               <Heart size={20} color="#059669" />
             </View>
             <View className="mt-2">
-              <Text maxFontSizeMultiplier={1.6} className="text-base font-extrabold text-neutral-900">
+              <Text
+                maxFontSizeMultiplier={1.6}
+                className="text-base font-extrabold text-neutral-900"
+              >
                 {t('parentHome.quickCheckIn')}
               </Text>
-              <Text maxFontSizeMultiplier={1.5} className="text-[11px] text-neutral-500 font-semibold">
+              <Text
+                maxFontSizeMultiplier={1.5}
+                className="text-[11px] text-neutral-500 font-semibold"
+              >
                 Share how you feel
               </Text>
             </View>
@@ -624,10 +643,16 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
               <Mic size={20} color="#af52de" />
             </View>
             <View className="mt-2">
-              <Text maxFontSizeMultiplier={1.6} className="text-base font-extrabold text-neutral-900">
+              <Text
+                maxFontSizeMultiplier={1.6}
+                className="text-base font-extrabold text-neutral-900"
+              >
                 {t('parentHome.quickAsk')}
               </Text>
-              <Text maxFontSizeMultiplier={1.5} className="text-[11px] text-neutral-500 font-semibold">
+              <Text
+                maxFontSizeMultiplier={1.5}
+                className="text-[11px] text-neutral-500 font-semibold"
+              >
                 Voice &amp; AI help
               </Text>
             </View>
@@ -664,41 +689,45 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
               </View>
             ) : (
               medications.slice(0, 2).map((med) => {
-              const isTaken = med.status?.includes('Taken');
-              return (
-                <TouchableOpacity
-                  key={med.id}
-                  onPress={() => router.push('/(parent)/medicines')}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${med.title}, ${isTaken ? 'Taken' : 'Pending'}`}
-                  className={`bg-white rounded-2xl p-4 flex-row items-center justify-between gap-2 shadow-sm shadow-neutral-100 active:scale-98 border-l-4 ${
-                    isTaken ? 'border-[#34c759]' : 'border-[#ff9500]'
-                  }`}
-                >
-                  <View className="flex-1 pr-2 space-y-0.5">
-                    <Text maxFontSizeMultiplier={1.6} className="text-sm font-bold text-neutral-900">
-                      {med.title}
-                    </Text>
-                    <Text
-                      maxFontSizeMultiplier={1.5}
-                      className="text-xs text-neutral-400 font-semibold leading-relaxed"
-                    >
-                      {med.subtitle}
-                    </Text>
-                  </View>
-                  <View
-                    className={`px-2.5 py-0.5 rounded-full shrink-0 ${isTaken ? 'bg-emerald-50' : 'bg-orange-50'}`}
+                const isTaken = med.status?.includes('Taken');
+                return (
+                  <TouchableOpacity
+                    key={med.id}
+                    onPress={() => router.push('/(parent)/medicines')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${med.title}, ${isTaken ? 'Taken' : 'Pending'}`}
+                    className={`bg-white rounded-2xl p-4 flex-row items-center justify-between gap-2 shadow-sm shadow-neutral-100 active:scale-98 border-l-4 ${
+                      isTaken ? 'border-[#34c759]' : 'border-[#ff9500]'
+                    }`}
                   >
-                    <Text
-                      maxFontSizeMultiplier={1.4}
-                      className={`text-[8px] font-bold uppercase ${isTaken ? 'text-[#34c759]' : 'text-[#ff9500]'}`}
+                    <View className="flex-1 pr-2 space-y-0.5">
+                      <Text
+                        maxFontSizeMultiplier={1.6}
+                        className="text-sm font-bold text-neutral-900"
+                      >
+                        {med.title}
+                      </Text>
+                      <Text
+                        maxFontSizeMultiplier={1.5}
+                        className="text-xs text-neutral-400 font-semibold leading-relaxed"
+                      >
+                        {med.subtitle}
+                      </Text>
+                    </View>
+                    <View
+                      className={`px-2.5 py-0.5 rounded-full shrink-0 ${isTaken ? 'bg-emerald-50' : 'bg-orange-50'}`}
                     >
-                      {isTaken ? 'Taken' : 'Pending'}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            }))}
+                      <Text
+                        maxFontSizeMultiplier={1.4}
+                        className={`text-[8px] font-bold uppercase ${isTaken ? 'text-[#34c759]' : 'text-[#ff9500]'}`}
+                      >
+                        {isTaken ? 'Taken' : 'Pending'}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
+            )}
           </View>
         </View>
 

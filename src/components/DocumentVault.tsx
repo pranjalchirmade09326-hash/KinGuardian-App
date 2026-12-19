@@ -59,7 +59,10 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
   const [docCategory, setDocCategory] = useState('');
   const [docSummary, setDocSummary] = useState('');
   const [extractedByDoc, setExtractedByDoc] = useState<
-    Record<string, Array<{ marker: string; value: string; confidence: number; fact_status: string }>>
+    Record<
+      string,
+      Array<{ marker: string; value: string; confidence: number; fact_status: string }>
+    >
   >({});
   const [selectedMarkersByDoc, setSelectedMarkersByDoc] = useState<Record<string, string[]>>({});
   const [approvedInfoByDoc, setApprovedInfoByDoc] = useState<
@@ -141,7 +144,10 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
       status: 'ready',
       uploader: 'Apollo Hospital Lab',
       summary: 'Normal sinus rhythm (74 bpm) with no acute ST-T changes or myocardial ischemia.',
-      findings: ['Resting heart rate: 74 bpm', 'Normal sinus rhythm, occasional benign PVCs (<0.8%)'],
+      findings: [
+        'Resting heart rate: 74 bpm',
+        'Normal sinus rhythm, occasional benign PVCs (<0.8%)'
+      ],
       recommendations: ['Continue daily Amlodipine 5mg.', 'Avoid excessive caffeine.']
     },
     {
@@ -151,7 +157,8 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
       date: 'Aug 15, 2026',
       status: 'ready',
       uploader: `${coordinatorName} (Coordinator)`,
-      summary: 'Active daily regimen: Amlodipine 5mg (morning), Metformin 500mg (evening), Atorvastatin 20mg (night).',
+      summary:
+        'Active daily regimen: Amlodipine 5mg (morning), Metformin 500mg (evening), Atorvastatin 20mg (night).',
       findings: ['Morning: Amlodipine 5mg', 'Evening: Metformin 500mg', 'Night: Atorvastatin 20mg'],
       recommendations: ['Keep evening BP readings logged daily.']
     }
@@ -232,8 +239,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
     } else if (source === 'voice') {
       targetName = 'Cardiology_Consultation_Audio.wav';
       targetCategory = 'Speech Transcript';
-      targetSummary =
-        `Dr. Sharma audio summary: Verify ${primaryParentName}'s hydration levels and indoor walk counts on warm days.`;
+      targetSummary = `Dr. Sharma audio summary: Verify ${primaryParentName}'s hydration levels and indoor walk counts on warm days.`;
     }
 
     startScanAnimation(source, targetName, targetCategory, targetSummary);
@@ -307,8 +313,18 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
       setExtractedByDoc((prev) => ({
         ...prev,
         [docId]: [
-          { marker: 'HbA1c', value: '6.4%', confidence: 0.94, fact_status: 'candidate_unconfirmed' },
-          { marker: 'LDL Cholesterol', value: '108 mg/dL', confidence: 0.89, fact_status: 'candidate_unconfirmed' }
+          {
+            marker: 'HbA1c',
+            value: '6.4%',
+            confidence: 0.94,
+            fact_status: 'candidate_unconfirmed'
+          },
+          {
+            marker: 'LDL Cholesterol',
+            value: '108 mg/dL',
+            confidence: 0.89,
+            fact_status: 'candidate_unconfirmed'
+          }
         ]
       }));
       showToast(`AI candidate values extracted for ${docName} (stored separately).`);
@@ -704,7 +720,9 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                   <TouchableOpacity
                     onPress={async () => {
                       if (!context?.consentApproved) {
-                        showToast('Access denied: Parent consent is required to open this document.');
+                        showToast(
+                          'Access denied: Parent consent is required to open this document.'
+                        );
                         return;
                       }
                       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(doc.id);
@@ -826,8 +844,12 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                             AI Extracted Candidates (Tap to select for clinical mapping)
                           </Text>
                           {extractedByDoc[doc.id].map((c, idx) => {
-                            const isSelected = (selectedMarkersByDoc[doc.id] || []).includes(c.marker);
-                            const isApproved = approvedInfoByDoc[doc.id]?.approved.includes(c.marker);
+                            const isSelected = (selectedMarkersByDoc[doc.id] || []).includes(
+                              c.marker
+                            );
+                            const isApproved = approvedInfoByDoc[doc.id]?.approved.includes(
+                              c.marker
+                            );
                             return (
                               <TouchableOpacity
                                 key={idx}
@@ -883,7 +905,8 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                           ) : (
                             <View className="space-y-1">
                               <Text className="text-[10px] font-extrabold text-blue-900 uppercase">
-                                Authorized FileNest Document · Audit Recorded ({openedFileByDoc[doc.id].viewedAt})
+                                Authorized FileNest Document · Audit Recorded (
+                                {openedFileByDoc[doc.id].viewedAt})
                               </Text>
                               <Text className="text-[11px] font-semibold text-blue-800">
                                 {openedFileByDoc[doc.id].filenestRef}

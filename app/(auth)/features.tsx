@@ -223,10 +223,14 @@ export default function FeaturesScreen() {
                   >
                     <Icon size={26} color={item.color} />
                   </View>
-                  <Text style={{ fontSize: isMobile ? 17 : 20, fontWeight: '800', color: '#0f172a' }}>
+                  <Text
+                    style={{ fontSize: isMobile ? 17 : 20, fontWeight: '800', color: '#0f172a' }}
+                  >
                     {item.title}
                   </Text>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: item.color, marginTop: 4 }}>
+                  <Text
+                    style={{ fontSize: 12, fontWeight: '700', color: item.color, marginTop: 4 }}
+                  >
                     {item.subtitle}
                   </Text>
                   <Text style={{ fontSize: 14, color: '#475569', marginTop: 12, lineHeight: 24 }}>

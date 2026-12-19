@@ -1,4 +1,5 @@
 # KinGuardian AI 🛡️
+
 ### AI-Native Cross-Border Elder Care & Telemetry Health Platform
 
 **KinGuardian AI** is an AI-assisted cross-border elder care platform designed to support real-time health monitoring of aging parents in India, explain vital anomalies, automate family care workflows, and bridge the timezone gap for diaspora coordinators abroad.
@@ -21,16 +22,16 @@ The platform supports NRI family coordinators, elderly parents, local caregivers
 
 ## 🛠️ Technology Stack
 
-| Technology | Purpose |
-| :--- | :--- |
-| **React Native 0.81** | Cross-platform native mobile application engine |
-| **Expo 54 & Expo Router 6** | File-based declarative routing & universal web/mobile build system |
-| **TypeScript 5.9** | Strict type safety and robust interface contracts |
-| **NativeWind & Tailwind CSS** | High-contrast elder-accessible design system & UI styling |
+| Technology                              | Purpose                                                               |
+| :-------------------------------------- | :-------------------------------------------------------------------- |
+| **React Native 0.81**                   | Cross-platform native mobile application engine                       |
+| **Expo 54 & Expo Router 6**             | File-based declarative routing & universal web/mobile build system    |
+| **TypeScript 5.9**                      | Strict type safety and robust interface contracts                     |
+| **NativeWind & Tailwind CSS**           | High-contrast elder-accessible design system & UI styling             |
 | **Google Gemini API (`@google/genai`)** | AI clinical telemetry analysis, document summaries & health concierge |
-| **AsyncStorage** | Offline-first local session caching and persistent state management |
-| **Zod & React Hook Form** | Runtime schema validation and form handling |
-| **Jest & Testing Library** | Automated unit, component, and regression test suites |
+| **AsyncStorage**                        | Offline-first local session caching and persistent state management   |
+| **Zod & React Hook Form**               | Runtime schema validation and form handling                           |
+| **Jest & Testing Library**              | Automated unit, component, and regression test suites                 |
 
 ---
 
@@ -39,6 +40,7 @@ The platform supports NRI family coordinators, elderly parents, local caregivers
 The project follows a modular, offline-first universal architecture with separate role-tailored viewports (`(coordinator)` and `(parent)`), an intelligent authentication gateway, proactive telemetry ingestion adapters, and cross-platform communication bridges.
 
 ### Core Workflow:
+
 ```text
 Wearable Sync ➔ Telemetry Ingestion ➔ AI Anomaly Detection ➔ WhatsApp Family Loop ➔ Clinical Action ➔ Resolution
 ```
@@ -54,6 +56,7 @@ Wearable Sync ➔ Telemetry Ingestion ➔ AI Anomaly Detection ➔ WhatsApp Fami
 ## 🚀 Getting Started
 
 ### Prerequisites
+
 - **Node.js**: v18.0.0 or higher
 - **npm** or **pnpm**
 - **Git**
@@ -82,11 +85,12 @@ npm run web
 ### Access the Application
 
 - **Web Portal (Default)**: [http://localhost:3000/](http://localhost:3000/)
-- **Landing & Marketing Page**: [http://localhost:3000/(auth)/landing](http://localhost:3000/(auth)/landing)
-- **Sign-In Flow**: [http://localhost:3000/(auth)/sign-in](http://localhost:3000/(auth)/sign-in)
-- **Sign-Up Flow**: [http://localhost:3000/(auth)/sign-up](http://localhost:3000/(auth)/sign-up)
+- **Landing & Marketing Page**: [http://localhost:3000/(auth)/landing](<http://localhost:3000/(auth)/landing>)
+- **Sign-In Flow**: [http://localhost:3000/(auth)/sign-in](<http://localhost:3000/(auth)/sign-in>)
+- **Sign-Up Flow**: [http://localhost:3000/(auth)/sign-up](<http://localhost:3000/(auth)/sign-up>)
 
 > **💡 Quick Demo Accounts (Pre-Seeded):**
+>
 > - **Care Coordinator (London)**: `anjali@kinguardian.com` | `password123`
 > - **Elderly Parent (Chennai)**: `ramesh@kinguardian.com` | `password123`
 
@@ -150,6 +154,7 @@ KinGuardian/
 ## 📜 Open-Source Attribution
 
 Third-party libraries, SDKs, and icons used in KinGuardian:
+
 - **Expo & React Native**: Open-source framework under the MIT License.
 - **Lucide Icons**: Beautiful & consistent iconography under the ISC License.
 - **NativeWind & Tailwind CSS**: Utility-first styling engine under the MIT License.

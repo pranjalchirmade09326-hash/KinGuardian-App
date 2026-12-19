@@ -5,13 +5,18 @@ import { ParentBottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
-import { Calendar, Clock, MapPin, Stethoscope, CheckCircle2, X, Sparkles } from 'lucide-react-native';
+import {
+  Calendar,
+  Clock,
+  MapPin,
+  Stethoscope,
+  CheckCircle2,
+  X,
+  Sparkles
+} from 'lucide-react-native';
 import { useAuth } from '../../src/hooks/useAuth';
 import { apiClient } from '../../src/services/api-client/client';
-import {
-  formatTimeForParent,
-  getTimezoneForLocation
-} from '../../src/utils/timezone';
+import { formatTimeForParent, getTimezoneForLocation } from '../../src/utils/timezone';
 
 export default function AppointmentsRoute() {
   const context = useContext(AppContext);
@@ -278,7 +283,8 @@ export default function AppointmentsRoute() {
                   </Text>
                   <Text className="text-xs text-neutral-600">{clinicLocation}</Text>
                   <Text className="text-[11px] text-[#007aff] font-semibold pt-1">
-                    Arrive 15 minutes early. Take morning medicines as usual unless advised otherwise.
+                    Arrive 15 minutes early. Take morning medicines as usual unless advised
+                    otherwise.
                   </Text>
                 </View>
 
@@ -289,7 +295,10 @@ export default function AppointmentsRoute() {
                   <View className="bg-neutral-50 border border-neutral-100 rounded-2xl divide-y divide-neutral-200/70 overflow-hidden">
                     {[
                       { id: 'id_card', label: 'Photo ID & Insurance Card' },
-                      { id: 'bp_log', label: `Latest BP Reading (${context.currentBP || '120/80 mmHg'})` },
+                      {
+                        id: 'bp_log',
+                        label: `Latest BP Reading (${context.currentBP || '120/80 mmHg'})`
+                      },
                       { id: 'meds_list', label: 'Current Medicines List (Amlodipine, Metformin)' },
                       { id: 'lab_reports', label: 'Recent Blood Panel & EKG Reports' }
                     ].map((item) => {

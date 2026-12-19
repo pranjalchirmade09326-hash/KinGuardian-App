@@ -30,6 +30,9 @@ export async function loadMedicationLog(userId: string): Promise<ManualMedicatio
   return parsed;
 }
 
-export async function saveMedicationLog(userId: string, entries: ManualMedicationEntry[]): Promise<void> {
+export async function saveMedicationLog(
+  userId: string,
+  entries: ManualMedicationEntry[]
+): Promise<void> {
   await AsyncStorage.setItem(storageKey(userId), JSON.stringify(entries));
 }

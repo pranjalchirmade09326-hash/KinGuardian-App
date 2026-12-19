@@ -1,5 +1,12 @@
 import { useContext, useRef, useState } from 'react';
-import { ScrollView, Text, TextInput, TouchableOpacity, View, ActivityIndicator } from 'react-native';
+import {
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  ActivityIndicator
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { CheckCircle2, Heart, ShieldAlert } from 'lucide-react-native';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
@@ -13,19 +20,26 @@ export default function CheckInRoute() {
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const submissionKeyRef = useRef<string>(`chk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const submissionKeyRef = useRef<string>(
+    `chk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
 
   if (!context) return null;
 
   const isUrgentUnwell =
     selected === 'Unwell' &&
-    (/chest|breath|dizzy|fall|pain|uncomfortable|faint|heart/i.test(note) || note.trim().length > 0);
+    (/chest|breath|dizzy|fall|pain|uncomfortable|faint|heart/i.test(note) ||
+      note.trim().length > 0);
 
   const handleSubmit = async () => {
     if (submitting) return;
     setSubmitting(true);
     try {
-      await context.handleParentCheckIn(selected, note.trim() || undefined, submissionKeyRef.current);
+      await context.handleParentCheckIn(
+        selected,
+        note.trim() || undefined,
+        submissionKeyRef.current
+      );
       if (note.trim()) {
         await context.handleAddContextNote(`Check-in (${selected}): ${note.trim()}`);
       }
@@ -34,7 +48,9 @@ export default function CheckInRoute() {
           .createAlert({
             userId: '00000000-0000-4000-8000-000000000001',
             type: 'general_emergency',
-            severity: /chest|breath|dizzy|fall|pain|uncomfortable/i.test(note) ? 'critical' : 'high',
+            severity: /chest|breath|dizzy|fall|pain|uncomfortable/i.test(note)
+              ? 'critical'
+              : 'high',
             description: note.trim()
               ? `Parent Not Well check-in: ${note.trim()}`
               : 'Parent reported feeling Not Well.'
@@ -77,7 +93,9 @@ export default function CheckInRoute() {
                 </Text>
                 <TouchableOpacity
                   onPress={() => {
-                    context.showToast('Emergency escalation triggered (108) & Care Circle alerted.');
+                    context.showToast(
+                      'Emergency escalation triggered (108) & Care Circle alerted.'
+                    );
                     alert('Dialing India Emergency Response: 108');
                   }}
                   className="w-full bg-[#ff3b30] py-3.5 rounded-xl items-center justify-center active:scale-95"
@@ -100,7 +118,8 @@ export default function CheckInRoute() {
                   Check-in Complete
                 </Text>
                 <Text className="text-sm font-semibold text-[#34c759] text-center">
-                  Thanks! {context.coordinatorName?.split(' ')[0] || 'Your family'} has been updated.
+                  Thanks! {context.coordinatorName?.split(' ')[0] || 'Your family'} has been
+                  updated.
                 </Text>
                 <TouchableOpacity
                   onPress={() => {

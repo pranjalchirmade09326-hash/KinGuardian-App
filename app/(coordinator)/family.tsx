@@ -260,7 +260,11 @@ export default function FamilyCoordinationRoute() {
               <Text className="text-[10px] font-bold uppercase text-neutral-400 tracking-wider">
                 Active Family Workspace (Isolated)
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
                 {context.userFamilies.map((fam) => {
                   const active = fam.id === context.activeFamilyId;
                   return (
@@ -268,10 +272,14 @@ export default function FamilyCoordinationRoute() {
                       key={fam.id}
                       onPress={() => context.switchFamily(fam.id)}
                       className={`px-3.5 py-2 rounded-xl border ${
-                        active ? 'bg-[#007aff] border-[#007aff]' : 'bg-neutral-50 border-neutral-200'
+                        active
+                          ? 'bg-[#007aff] border-[#007aff]'
+                          : 'bg-neutral-50 border-neutral-200'
                       }`}
                     >
-                      <Text className={`text-xs font-bold ${active ? 'text-white' : 'text-neutral-700'}`}>
+                      <Text
+                        className={`text-xs font-bold ${active ? 'text-white' : 'text-neutral-700'}`}
+                      >
                         {fam.name}
                       </Text>
                     </TouchableOpacity>
@@ -396,9 +404,7 @@ export default function FamilyCoordinationRoute() {
               <View className="flex-row items-center justify-between">
                 <View className="flex-row items-center gap-2">
                   <Shield size={18} color="#007aff" />
-                  <Text className="text-base font-bold text-neutral-900">
-                    Invite Parent
-                  </Text>
+                  <Text className="text-base font-bold text-neutral-900">Invite Parent</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => setShowAddModal(false)}

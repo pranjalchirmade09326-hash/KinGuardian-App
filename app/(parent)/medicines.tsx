@@ -1,5 +1,12 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { Pill, CheckCircle2, Clock } from 'lucide-react-native';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
@@ -7,7 +14,11 @@ import { ParentBottomNavBar } from '../../src/components/Navigation';
 import { useAuth } from '../../src/hooks/useAuth';
 import { AppContext } from '../../src/store/AppContext';
 import { apiClient } from '../../src/services/api-client/client';
-import { loadMedicationLog, saveMedicationLog, ManualMedicationEntry } from '../../src/services/manualMedicationLog';
+import {
+  loadMedicationLog,
+  saveMedicationLog,
+  ManualMedicationEntry
+} from '../../src/services/manualMedicationLog';
 
 interface PersonalMedItem {
   id: string;
@@ -52,7 +63,9 @@ function ScheduledPersonalMedicines({ userId }: { userId: string }) {
             : [];
         const adherenceByName = new Map<string, any>();
         for (const row of adherenceRows) {
-          const key = String(row.medication_name || '').trim().toLowerCase();
+          const key = String(row.medication_name || '')
+            .trim()
+            .toLowerCase();
           if (key && !adherenceByName.has(key)) adherenceByName.set(key, row);
         }
 
@@ -60,7 +73,9 @@ function ScheduledPersonalMedicines({ userId }: { userId: string }) {
           for (const entry of fhirRes.value.entry) {
             const res = entry?.resource;
             if (!res || res.resourceType !== 'MedicationRequest') continue;
-            const codingName = String(res.medicationCodeableConcept?.coding?.[0]?.display || '').trim();
+            const codingName = String(
+              res.medicationCodeableConcept?.coding?.[0]?.display || ''
+            ).trim();
             const fullText = String(res.medicationCodeableConcept?.text || 'Medication').trim();
             const medName = codingName || fullText.split(/\s+/)[0] || fullText;
             const doseText =
@@ -98,8 +113,7 @@ function ScheduledPersonalMedicines({ userId }: { userId: string }) {
             name: medName,
             dose: m.dose || '',
             scheduledTime: m.scheduled_time || 'Daily',
-            status:
-              m.status === 'taken' ? 'taken' : m.status === 'missed' ? 'missed' : 'pending',
+            status: m.status === 'taken' ? 'taken' : m.status === 'missed' ? 'missed' : 'pending',
             source: 'db',
             definitionSource: 'KinGuardian',
             adherenceSource: 'KinGuardian'
@@ -134,7 +148,9 @@ function ScheduledPersonalMedicines({ userId }: { userId: string }) {
       dose: '20 mg',
       scheduledTime: '8:00 PM',
       status: context?.medications.some(
-        (m) => (m.id === 'rec-5' || m.name.toLowerCase().includes('atorvastatin')) && m.status === 'taken'
+        (m) =>
+          (m.id === 'rec-5' || m.name.toLowerCase().includes('atorvastatin')) &&
+          m.status === 'taken'
       )
         ? 'taken'
         : 'pending',
@@ -241,7 +257,9 @@ function ScheduledPersonalMedicines({ userId }: { userId: string }) {
               <View
                 key={item.id}
                 className={`p-4 rounded-2xl border ${
-                  isTaken ? 'bg-emerald-50/40 border-emerald-200' : 'bg-amber-50/40 border-amber-200'
+                  isTaken
+                    ? 'bg-emerald-50/40 border-emerald-200'
+                    : 'bg-amber-50/40 border-amber-200'
                 } space-y-2.5`}
               >
                 <View className="flex-row items-center justify-between">
@@ -327,7 +345,8 @@ function MedicationLog({ userId }: { userId: string }) {
       })
       .catch((err) => {
         console.warn('Failed to load medication log:', err);
-        if (active.current) setError('Could not load your medication log. Reopen this screen to try again.');
+        if (active.current)
+          setError('Could not load your medication log. Reopen this screen to try again.');
       });
     return () => {
       active.current = false;
@@ -388,7 +407,11 @@ function MedicationLog({ userId }: { userId: string }) {
           editable={entries !== null && !saving}
           className="border border-neutral-300 rounded-xl p-3 text-neutral-900"
         />
-        {error && <Text accessibilityRole="alert" className="text-red-700">{error}</Text>}
+        {error && (
+          <Text accessibilityRole="alert" className="text-red-700">
+            {error}
+          </Text>
+        )}
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityState={{ disabled: entries === null || saving }}
@@ -396,7 +419,9 @@ function MedicationLog({ userId }: { userId: string }) {
           onPress={recordTaken}
           className="bg-[#007aff] py-3.5 rounded-xl items-center disabled:opacity-50"
         >
-          <Text className="text-white font-bold">{saving ? 'Saving...' : 'Record as taken now'}</Text>
+          <Text className="text-white font-bold">
+            {saving ? 'Saving...' : 'Record as taken now'}
+          </Text>
         </TouchableOpacity>
         <Text className="text-xs text-neutral-500">
           Saved on this device only. Not shared with your care circle or synced to another device.
@@ -408,8 +433,13 @@ function MedicationLog({ userId }: { userId: string }) {
         {entries?.length === 0 && <Text className="text-neutral-500">No doses recorded yet.</Text>}
         {entries?.map((entry, index) => (
           <View key={`${entry.recordedAt}-${index}`} className="border-t border-neutral-100 pt-3">
-            <Text className="font-bold text-neutral-900">{entry.name}{entry.dose ? ` - ${entry.dose}` : ''}</Text>
-            <Text className="text-sm text-neutral-500">{new Date(entry.recordedAt).toLocaleString()}</Text>
+            <Text className="font-bold text-neutral-900">
+              {entry.name}
+              {entry.dose ? ` - ${entry.dose}` : ''}
+            </Text>
+            <Text className="text-sm text-neutral-500">
+              {new Date(entry.recordedAt).toLocaleString()}
+            </Text>
           </View>
         ))}
       </View>

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 from uuid import UUID, uuid4
 
@@ -530,7 +530,9 @@ async def get_family_dashboard(
         "SELECT * FROM care_grants WHERE family_id = %s AND status = 'active' ORDER BY created_at DESC;",
         [str(family_id)],
     )
-    subject_ids = [str(s["id"]) for s in subj_res.rows]
+    subject_by_id = {str(s["id"]): s for s in subj_res.rows}
+    subject_ids = list(subject_by_id.keys())
+    appointments: list[Any] = []
     notif_rows: list[Any] = []
     if subject_ids:
         try:
@@ -563,6 +565,7 @@ async def get_family_dashboard(
             "subjects": subj_res.rows,
             "tasks": task_res.rows,
             "permissions": grants_res.rows,
+            "appointments": appointments,
             "notifications": notif_rows,
         },
     }

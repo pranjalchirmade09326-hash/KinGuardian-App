@@ -85,7 +85,8 @@ export default function ParentDashboardRoute() {
       ?.status?.toLowerCase()
       .includes('taken') ||
     context.medications.some(
-      (m) => (m.id === 'rec-5' || m.name.toLowerCase().includes('atorvastatin')) && m.status === 'taken'
+      (m) =>
+        (m.id === 'rec-5' || m.name.toLowerCase().includes('atorvastatin')) && m.status === 'taken'
     ) ||
     false;
 

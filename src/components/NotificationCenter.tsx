@@ -84,202 +84,143 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         style={{ maxHeight: '85%', width: '100%' }}
         className="bg-white rounded-t-[28px] p-4 sm:p-5 space-y-3 shadow-2xl overflow-hidden"
       >
-          {/* Header */}
-          <View className="flex-row justify-between items-center pb-2 border-b border-slate-100">
-            <View className="flex-row items-center gap-2">
-              <Bell size={20} color="#2a14b4" />
-              <Text className="text-base font-black text-[#121c2a]">Notification Center</Text>
-            </View>
-            <View className="flex-row items-center gap-4">
-              {notifications.length > 0 && (
-                <TouchableOpacity onPress={onClearAll}>
-                  <Text className="text-xs font-bold text-slate-400">Clear All</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity onPress={onClose} className="p-1.5 bg-slate-100 rounded-full">
-                <X size={16} color="#464554" />
-              </TouchableOpacity>
-            </View>
+        {/* Header */}
+        <View className="flex-row justify-between items-center pb-2 border-b border-slate-100">
+          <View className="flex-row items-center gap-2">
+            <Bell size={20} color="#2a14b4" />
+            <Text className="text-base font-black text-[#121c2a]">Notification Center</Text>
           </View>
+          <View className="flex-row items-center gap-4">
+            {notifications.length > 0 && (
+              <TouchableOpacity onPress={onClearAll}>
+                <Text className="text-xs font-bold text-slate-400">Clear All</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={onClose} className="p-1.5 bg-slate-100 rounded-full">
+              <X size={16} color="#464554" />
+            </TouchableOpacity>
+          </View>
+        </View>
 
-          {/* List */}
-          <ScrollView className="space-y-3">
-            {notifications.length === 0 ? (
-              <View className="py-12 items-center justify-center space-y-2">
-                <Bell size={32} color="#dee9fc" />
-                <Text className="text-xs font-bold text-slate-400">No notifications yet</Text>
-              </View>
-            ) : (
-              <View className="space-y-3">
-                {/* Render Grouped Dad Notifications */}
-                {shouldGroup && (
-                  <View className="border border-amber-250 bg-amber-50/20 rounded-[24px] p-1 space-y-2 overflow-hidden">
-                    <TouchableOpacity
-                      onPress={() => {
-                        setExpandedGroup(!expandedGroup);
-                        handleMarkAllDadRead();
-                      }}
-                      className="p-4 flex-row gap-3 items-start"
-                    >
-                      <View className="w-8 h-8 rounded-full bg-[#fde68a] items-center justify-center shrink-0">
-                        <Bell size={18} color="#b45309" />
-                      </View>
-                      <View className="flex-1 space-y-1">
-                        <View className="flex-row justify-between items-center">
-                          <Text className="text-xs font-black text-slate-900">
-                            {dadNotifs.length} updates about {primaryParentName}
-                          </Text>
-                          <Text className="text-[9px] font-bold text-slate-400">
-                            {dadNotifs[0]?.time || 'Just now'}
-                          </Text>
-                        </View>
-                        <Text className="text-[11px] leading-snug text-slate-500">
-                          Medication scheduling, vitals checks, check-ins, and health logs.
+        {/* List */}
+        <ScrollView className="space-y-3">
+          {notifications.length === 0 ? (
+            <View className="py-12 items-center justify-center space-y-2">
+              <Bell size={32} color="#dee9fc" />
+              <Text className="text-xs font-bold text-slate-400">No notifications yet</Text>
+            </View>
+          ) : (
+            <View className="space-y-3">
+              {/* Render Grouped Dad Notifications */}
+              {shouldGroup && (
+                <View className="border border-amber-250 bg-amber-50/20 rounded-[24px] p-1 space-y-2 overflow-hidden">
+                  <TouchableOpacity
+                    onPress={() => {
+                      setExpandedGroup(!expandedGroup);
+                      handleMarkAllDadRead();
+                    }}
+                    className="p-4 flex-row gap-3 items-start"
+                  >
+                    <View className="w-8 h-8 rounded-full bg-[#fde68a] items-center justify-center shrink-0">
+                      <Bell size={18} color="#b45309" />
+                    </View>
+                    <View className="flex-1 space-y-1">
+                      <View className="flex-row justify-between items-center">
+                        <Text className="text-xs font-black text-slate-900">
+                          {dadNotifs.length} updates about {primaryParentName}
                         </Text>
-                        <View className="flex-row items-center gap-1 mt-1.5">
-                          <Text className="text-[10px] font-black text-[#2a14b4]">
-                            {expandedGroup ? 'Hide updates' : 'View updates'}
-                          </Text>
-                          {expandedGroup ? (
-                            <ChevronUp size={10} color="#2a14b4" />
-                          ) : (
-                            <ChevronDown size={10} color="#2a14b4" />
-                          )}
-                        </View>
+                        <Text className="text-[9px] font-bold text-slate-400">
+                          {dadNotifs[0]?.time || 'Just now'}
+                        </Text>
                       </View>
-                    </TouchableOpacity>
+                      <Text className="text-[11px] leading-snug text-slate-500">
+                        Medication scheduling, vitals checks, check-ins, and health logs.
+                      </Text>
+                      <View className="flex-row items-center gap-1 mt-1.5">
+                        <Text className="text-[10px] font-black text-[#2a14b4]">
+                          {expandedGroup ? 'Hide updates' : 'View updates'}
+                        </Text>
+                        {expandedGroup ? (
+                          <ChevronUp size={10} color="#2a14b4" />
+                        ) : (
+                          <ChevronDown size={10} color="#2a14b4" />
+                        )}
+                      </View>
+                    </View>
+                  </TouchableOpacity>
 
-                    {/* Expanded Individual Updates */}
-                    {expandedGroup && (
-                      <View className="px-3 pb-3 space-y-2">
-                        {dadNotifs.map((n) => (
-                          <TouchableOpacity
-                            key={n.id}
-                            onPress={() => {
-                              onMarkRead(n.id);
-                              if (n.actionScreen) {
-                                onNavigateScreen(n.actionScreen, n.actionData);
-                                onClose();
-                              }
-                            }}
-                            className={`p-3.5 rounded-2xl border flex-row gap-3 items-start ${
-                              n.read
-                                ? 'bg-slate-50/60 border-slate-100'
-                                : 'bg-white border-amber-200 shadow-xs'
+                  {/* Expanded Individual Updates */}
+                  {expandedGroup && (
+                    <View className="px-3 pb-3 space-y-2">
+                      {dadNotifs.map((n) => (
+                        <TouchableOpacity
+                          key={n.id}
+                          onPress={() => {
+                            onMarkRead(n.id);
+                            if (n.actionScreen) {
+                              onNavigateScreen(n.actionScreen, n.actionData);
+                              onClose();
+                            }
+                          }}
+                          className={`p-3.5 rounded-2xl border flex-row gap-3 items-start ${
+                            n.read
+                              ? 'bg-slate-50/60 border-slate-100'
+                              : 'bg-white border-amber-200 shadow-xs'
+                          }`}
+                        >
+                          <View
+                            className={`w-7 h-7 rounded-full items-center justify-center shrink-0 ${
+                              n.type === 'alert'
+                                ? 'bg-[#ffdad6]'
+                                : n.type === 'reminder'
+                                  ? 'bg-[#fffbeb]'
+                                  : 'bg-[#e6eeff]'
                             }`}
                           >
-                            <View
-                              className={`w-7 h-7 rounded-full items-center justify-center shrink-0 ${
-                                n.type === 'alert'
-                                  ? 'bg-[#ffdad6]'
-                                  : n.type === 'reminder'
-                                    ? 'bg-[#fffbeb]'
-                                    : 'bg-[#e6eeff]'
-                              }`}
-                            >
-                              {getIcon(n.type)}
-                            </View>
-                            <View className="flex-1 space-y-0.5">
-                              <View className="flex-row justify-between items-center">
-                                <Text
-                                  className={`text-[11px] font-black truncate max-w-[70%] ${n.read ? 'text-slate-500' : 'text-slate-900'}`}
-                                >
-                                  {n.title}
-                                </Text>
-                                <Text className="text-[8px] font-bold text-slate-400">
-                                  {n.time}
-                                </Text>
-                              </View>
-                              <Text className="text-[10px] leading-snug text-slate-600">
-                                {n.message}
+                            {getIcon(n.type)}
+                          </View>
+                          <View className="flex-1 space-y-0.5">
+                            <View className="flex-row justify-between items-center">
+                              <Text
+                                className={`text-[11px] font-black truncate max-w-[70%] ${n.read ? 'text-slate-500' : 'text-slate-900'}`}
+                              >
+                                {n.title}
                               </Text>
-                              <View className="flex-row items-center justify-between mt-1">
-                                {n.actionText ? (
-                                  <Text className="text-[9px] font-black text-[#4338ca]">
-                                    {n.actionText} &rarr;
-                                  </Text>
-                                ) : (
-                                  <View />
-                                )}
-                                {onDismiss && (
-                                  <TouchableOpacity
-                                    onPress={() => onDismiss(n.id)}
-                                    className="px-2 py-0.5 rounded-md bg-slate-100"
-                                  >
-                                    <Text className="text-[9px] font-bold text-slate-500">Dismiss</Text>
-                                  </TouchableOpacity>
-                                )}
-                              </View>
+                              <Text className="text-[8px] font-bold text-slate-400">{n.time}</Text>
                             </View>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    )}
-                  </View>
-                )}
-
-                {/* Render Individual Dad Notifications if they shouldn't group */}
-                {!shouldGroup &&
-                  dadNotifs.map((n) => (
-                    <TouchableOpacity
-                      key={n.id}
-                      onPress={() => {
-                        onMarkRead(n.id);
-                        if (n.actionScreen) {
-                          onNavigateScreen(n.actionScreen, n.actionData);
-                          onClose();
-                        }
-                      }}
-                      className={`p-4 rounded-2xl border flex-row gap-3 items-start ${
-                        n.read
-                          ? 'bg-slate-50/50 border-slate-100'
-                          : 'bg-white border-[#c3c0ff]/50 shadow-sm'
-                      }`}
-                    >
-                      <View
-                        className={`w-8 h-8 rounded-full items-center justify-center shrink-0 ${
-                          n.type === 'alert'
-                            ? 'bg-[#ffdad6]'
-                            : n.type === 'reminder'
-                              ? 'bg-[#fffbeb]'
-                              : 'bg-[#e6eeff]'
-                        }`}
-                      >
-                        {getIcon(n.type)}
-                      </View>
-                      <View className="flex-1 space-y-1">
-                        <View className="flex-row justify-between items-center">
-                          <Text
-                            className={`text-xs font-black truncate max-w-[70%] ${n.read ? 'text-slate-500' : 'text-slate-900'}`}
-                          >
-                            {n.title}
-                          </Text>
-                          <Text className="text-[9px] font-bold text-slate-400">{n.time}</Text>
-                        </View>
-                        <Text className="text-[11px] leading-snug text-slate-600">{n.message}</Text>
-                        <View className="flex-row items-center justify-between mt-1">
-                          {n.actionText ? (
-                            <Text className="text-[10px] font-black text-[#4338ca]">
-                              {n.actionText} &rarr;
+                            <Text className="text-[10px] leading-snug text-slate-600">
+                              {n.message}
                             </Text>
-                          ) : (
-                            <View />
-                          )}
-                          {onDismiss && (
-                            <TouchableOpacity
-                              onPress={() => onDismiss(n.id)}
-                              className="px-2 py-0.5 rounded-md bg-slate-100"
-                            >
-                              <Text className="text-[9px] font-bold text-slate-500">Dismiss</Text>
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
+                            <View className="flex-row items-center justify-between mt-1">
+                              {n.actionText ? (
+                                <Text className="text-[9px] font-black text-[#4338ca]">
+                                  {n.actionText} &rarr;
+                                </Text>
+                              ) : (
+                                <View />
+                              )}
+                              {onDismiss && (
+                                <TouchableOpacity
+                                  onPress={() => onDismiss(n.id)}
+                                  className="px-2 py-0.5 rounded-md bg-slate-100"
+                                >
+                                  <Text className="text-[9px] font-bold text-slate-500">
+                                    Dismiss
+                                  </Text>
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                          </View>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              )}
 
-                {/* Render Other Notifications */}
-                {otherNotifs.map((n) => (
+              {/* Render Individual Dad Notifications if they shouldn't group */}
+              {!shouldGroup &&
+                dadNotifs.map((n) => (
                   <TouchableOpacity
                     key={n.id}
                     onPress={() => {
@@ -336,9 +277,68 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     </View>
                   </TouchableOpacity>
                 ))}
-              </View>
-            )}
-          </ScrollView>
+
+              {/* Render Other Notifications */}
+              {otherNotifs.map((n) => (
+                <TouchableOpacity
+                  key={n.id}
+                  onPress={() => {
+                    onMarkRead(n.id);
+                    if (n.actionScreen) {
+                      onNavigateScreen(n.actionScreen, n.actionData);
+                      onClose();
+                    }
+                  }}
+                  className={`p-4 rounded-2xl border flex-row gap-3 items-start ${
+                    n.read
+                      ? 'bg-slate-50/50 border-slate-100'
+                      : 'bg-white border-[#c3c0ff]/50 shadow-sm'
+                  }`}
+                >
+                  <View
+                    className={`w-8 h-8 rounded-full items-center justify-center shrink-0 ${
+                      n.type === 'alert'
+                        ? 'bg-[#ffdad6]'
+                        : n.type === 'reminder'
+                          ? 'bg-[#fffbeb]'
+                          : 'bg-[#e6eeff]'
+                    }`}
+                  >
+                    {getIcon(n.type)}
+                  </View>
+                  <View className="flex-1 space-y-1">
+                    <View className="flex-row justify-between items-center">
+                      <Text
+                        className={`text-xs font-black truncate max-w-[70%] ${n.read ? 'text-slate-500' : 'text-slate-900'}`}
+                      >
+                        {n.title}
+                      </Text>
+                      <Text className="text-[9px] font-bold text-slate-400">{n.time}</Text>
+                    </View>
+                    <Text className="text-[11px] leading-snug text-slate-600">{n.message}</Text>
+                    <View className="flex-row items-center justify-between mt-1">
+                      {n.actionText ? (
+                        <Text className="text-[10px] font-black text-[#4338ca]">
+                          {n.actionText} &rarr;
+                        </Text>
+                      ) : (
+                        <View />
+                      )}
+                      {onDismiss && (
+                        <TouchableOpacity
+                          onPress={() => onDismiss(n.id)}
+                          className="px-2 py-0.5 rounded-md bg-slate-100"
+                        >
+                          <Text className="text-[9px] font-bold text-slate-500">Dismiss</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </ScrollView>
       </View>
     </View>
   );

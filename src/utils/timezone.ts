@@ -24,13 +24,30 @@ export function getTimezoneForLocation(city?: string, country?: string): string 
   if (loc.includes('singapore')) {
     return 'Asia/Singapore';
   }
-  if (loc.includes('seattle') || loc.includes('san francisco') || loc.includes('los angeles') || loc.includes('california')) {
+  if (
+    loc.includes('seattle') ||
+    loc.includes('san francisco') ||
+    loc.includes('los angeles') ||
+    loc.includes('california')
+  ) {
     return 'America/Los_Angeles';
   }
-  if (loc.includes('chicago') || loc.includes('dallas') || loc.includes('houston') || loc.includes('texas')) {
+  if (
+    loc.includes('chicago') ||
+    loc.includes('dallas') ||
+    loc.includes('houston') ||
+    loc.includes('texas')
+  ) {
     return 'America/Chicago';
   }
-  if (loc.includes('new york') || loc.includes('boston') || loc.includes('toronto') || loc.includes('canada') || loc.includes('usa') || loc.includes('united states')) {
+  if (
+    loc.includes('new york') ||
+    loc.includes('boston') ||
+    loc.includes('toronto') ||
+    loc.includes('canada') ||
+    loc.includes('usa') ||
+    loc.includes('united states')
+  ) {
     return 'America/New_York';
   }
   if (loc.includes('sydney') || loc.includes('melbourne') || loc.includes('australia')) {
@@ -75,7 +92,12 @@ export function formatLiveClock(date: Date, timeZone: string): string {
     const tzAbbr = parts.find((p) => p.type === 'timeZoneName')?.value || '';
     return tzAbbr ? `${timeStr} ${tzAbbr}` : timeStr;
   } catch {
-    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+    return date.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    });
   }
 }
 
@@ -183,7 +205,9 @@ export function buildParentLocalAppointmentIso(
 
   let offset = '+05:30';
   try {
-    const probe = new Date(Date.UTC(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), hours, minutes));
+    const probe = new Date(
+      Date.UTC(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), hours, minutes)
+    );
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: parentTimeZone,
       timeZoneName: 'longOffset'

@@ -24,9 +24,7 @@ export default function WearablesRoute() {
       <View className="flex-1 relative bg-[#f8f9ff]">
         <WearablesManagementScreen
           personId={personId}
-          subjectId={
-            context.people.find((p) => p.id === personId)?.backendSubjectId
-          }
+          subjectId={context.people.find((p) => p.id === personId)?.backendSubjectId}
           parentName={parentName}
           onBack={() => router.back()}
         />

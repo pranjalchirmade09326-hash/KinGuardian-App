@@ -124,7 +124,7 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
       } catch (err: any) {
         rawResult = {
           answer:
-            err?.status === 403
+            err?.statusCode === 403 || err?.status === 403
               ? 'Access restricted: Parent consent is required before AI can summarize this profile.'
               : 'Unable to reach KinGuardian AI right now. Please verify the backend service is running and try again.',
           citations: [],
@@ -179,140 +179,140 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
         style={{ width: '100%', height: '88%', maxHeight: 680 }}
         className="bg-white rounded-t-[28px] px-4 pb-5 pt-3 space-y-3 shadow-xl"
       >
-          {/* iOS Grabber Handle */}
-          <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
+        {/* iOS Grabber Handle */}
+        <View className="w-10 h-1.5 bg-neutral-200 rounded-full self-center mb-1.5" />
 
-          {/* Header */}
-          <View className="flex-row justify-between items-center pb-2 border-b border-neutral-100">
-            <View className="flex-row items-center gap-2">
-              <Sparkles size={18} color="#af52de" fill="#af52de" />
-              <Text className="text-lg font-bold text-neutral-900 tracking-tight">
-                Ask KinGuardian AI
+        {/* Header */}
+        <View className="flex-row justify-between items-center pb-2 border-b border-neutral-100">
+          <View className="flex-row items-center gap-2">
+            <Sparkles size={18} color="#af52de" fill="#af52de" />
+            <Text className="text-lg font-bold text-neutral-900 tracking-tight">
+              Ask KinGuardian AI
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={onClose}
+            className="p-1.5 bg-neutral-100 rounded-full active:scale-90"
+          >
+            <X size={16} color="#8e8e93" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Chat Messages */}
+        <ScrollView
+          ref={scrollViewRef}
+          onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
+          style={{ flex: 1, minHeight: 0, width: '100%' }}
+          contentContainerStyle={{ paddingBottom: 12, gap: 12, width: '100%' }}
+          showsVerticalScrollIndicator={false}
+        >
+          {messages.map((m) => {
+            const isAi = m.sender === 'ai';
+            const parsed = isAi
+              ? formatAIResponse(m.text)
+              : { answer: m.text, citations: m.citations };
+            const displayText = parsed.answer || m.text;
+            const displayCitations =
+              m.citations && m.citations.length > 0 ? m.citations : parsed.citations;
+
+            return (
+              <View
+                key={m.id}
+                style={{
+                  maxWidth: '88%',
+                  alignSelf: isAi ? 'flex-start' : 'flex-end',
+                  flexShrink: 1
+                }}
+                className={`p-3.5 rounded-2xl space-y-1.5 ${
+                  isAi ? 'bg-neutral-100 border border-neutral-200/50' : 'bg-[#007aff]'
+                }`}
+              >
+                <Text
+                  className={`text-[9px] font-bold uppercase ${isAi ? 'text-[#af52de]' : 'text-blue-200'}`}
+                >
+                  {m.senderName} • {m.timestamp}
+                </Text>
+                <Text
+                  style={{ flexShrink: 1 }}
+                  className={`text-xs md:text-sm leading-relaxed ${isAi ? 'text-neutral-800' : 'text-white'}`}
+                >
+                  {displayText}
+                </Text>
+
+                {/* Citations */}
+                {isAi && displayCitations && displayCitations.length > 0 && (
+                  <View className="pt-2 border-t border-neutral-200 mt-1.5 space-y-1">
+                    <View className="flex-row items-center gap-1">
+                      <FileText size={10} color="#8e8e93" />
+                      <Text className="text-[9px] font-bold text-neutral-500 uppercase tracking-wider">
+                        Citations &amp; Grounding
+                      </Text>
+                    </View>
+                    {displayCitations.map((cit, idx) => (
+                      <Text
+                        key={idx}
+                        style={{ flexShrink: 1 }}
+                        className="text-[9px] text-neutral-500 font-semibold"
+                      >
+                        &#8226; {cit}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+              </View>
+            );
+          })}
+
+          {loading && (
+            <View className="self-start bg-neutral-100 border border-neutral-200/50 p-4 rounded-2xl flex-row items-center gap-2">
+              <ActivityIndicator size="small" color="#af52de" />
+              <Text className="text-xs font-semibold text-neutral-500">
+                KinGuardian is analyzing clinical logs...
               </Text>
             </View>
-            <TouchableOpacity
-              onPress={onClose}
-              className="p-1.5 bg-neutral-100 rounded-full active:scale-90"
-            >
-              <X size={16} color="#8e8e93" />
-            </TouchableOpacity>
-          </View>
-
-          {/* Chat Messages */}
-          <ScrollView
-            ref={scrollViewRef}
-            onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
-            style={{ flex: 1, minHeight: 0, width: '100%' }}
-            contentContainerStyle={{ paddingBottom: 12, gap: 12, width: '100%' }}
-            showsVerticalScrollIndicator={false}
-          >
-            {messages.map((m) => {
-              const isAi = m.sender === 'ai';
-              const parsed = isAi
-                ? formatAIResponse(m.text)
-                : { answer: m.text, citations: m.citations };
-              const displayText = parsed.answer || m.text;
-              const displayCitations =
-                m.citations && m.citations.length > 0 ? m.citations : parsed.citations;
-
-              return (
-                <View
-                  key={m.id}
-                  style={{
-                    maxWidth: '88%',
-                    alignSelf: isAi ? 'flex-start' : 'flex-end',
-                    flexShrink: 1
-                  }}
-                  className={`p-3.5 rounded-2xl space-y-1.5 ${
-                    isAi ? 'bg-neutral-100 border border-neutral-200/50' : 'bg-[#007aff]'
-                  }`}
-                >
-                  <Text
-                    className={`text-[9px] font-bold uppercase ${isAi ? 'text-[#af52de]' : 'text-blue-200'}`}
-                  >
-                    {m.senderName} • {m.timestamp}
-                  </Text>
-                  <Text
-                    style={{ flexShrink: 1 }}
-                    className={`text-xs md:text-sm leading-relaxed ${isAi ? 'text-neutral-800' : 'text-white'}`}
-                  >
-                    {displayText}
-                  </Text>
-
-                  {/* Citations */}
-                  {isAi && displayCitations && displayCitations.length > 0 && (
-                    <View className="pt-2 border-t border-neutral-200 mt-1.5 space-y-1">
-                      <View className="flex-row items-center gap-1">
-                        <FileText size={10} color="#8e8e93" />
-                        <Text className="text-[9px] font-bold text-neutral-500 uppercase tracking-wider">
-                          Citations &amp; Grounding
-                        </Text>
-                      </View>
-                      {displayCitations.map((cit, idx) => (
-                        <Text
-                          key={idx}
-                          style={{ flexShrink: 1 }}
-                          className="text-[9px] text-neutral-500 font-semibold"
-                        >
-                          &#8226; {cit}
-                        </Text>
-                      ))}
-                    </View>
-                  )}
-                </View>
-              );
-            })}
-
-            {loading && (
-              <View className="self-start bg-neutral-100 border border-neutral-200/50 p-4 rounded-2xl flex-row items-center gap-2">
-                <ActivityIndicator size="small" color="#af52de" />
-                <Text className="text-xs font-semibold text-neutral-500">
-                  KinGuardian is analyzing clinical logs...
-                </Text>
-              </View>
-            )}
-          </ScrollView>
-
-          {/* Suggested follow-up chips */}
-          {!loading && messages[messages.length - 1]?.suggestedFollowUps && (
-            <View className="py-1 shrink-0">
-              <ScrollView
-                horizontal={true}
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ alignItems: 'center', gap: 8 }}
-              >
-                {messages[messages.length - 1].suggestedFollowUps?.map((chip) => (
-                  <TouchableOpacity
-                    key={chip}
-                    onPress={() => handleSend(chip)}
-                    className="bg-neutral-50 border border-neutral-200 rounded-full px-3.5 py-1.5 active:bg-neutral-100 self-center"
-                    style={{ alignSelf: 'center', height: 32, justifyContent: 'center' }}
-                  >
-                    <Text className="text-[10px] font-semibold text-[#007aff]">{chip}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
           )}
+        </ScrollView>
 
-          {/* Input Bar */}
-          <View className="flex-row items-center bg-neutral-50 rounded-full p-1.5 gap-2 border border-neutral-200">
-            <TextInput
-              value={inputQuery}
-              onChangeText={setInputQuery}
-              onSubmitEditing={() => handleSend(inputQuery)}
-              returnKeyType="send"
-              placeholder="Ask KinGuardian medical questions..."
-              placeholderTextColor="#8e8e93"
-              className="flex-1 px-4 py-2.5 text-xs text-neutral-800 outline-none"
-            />
-            <TouchableOpacity
-              onPress={() => handleSend(inputQuery)}
-              className="w-9 h-9 rounded-full bg-[#007aff] items-center justify-center active:scale-95 shadow-sm"
+        {/* Suggested follow-up chips */}
+        {!loading && messages[messages.length - 1]?.suggestedFollowUps && (
+          <View className="py-1 shrink-0">
+            <ScrollView
+              horizontal={true}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ alignItems: 'center', gap: 8 }}
             >
-              <Send size={14} color="#ffffff" />
-            </TouchableOpacity>
+              {messages[messages.length - 1].suggestedFollowUps?.map((chip) => (
+                <TouchableOpacity
+                  key={chip}
+                  onPress={() => handleSend(chip)}
+                  className="bg-neutral-50 border border-neutral-200 rounded-full px-3.5 py-1.5 active:bg-neutral-100 self-center"
+                  style={{ alignSelf: 'center', height: 32, justifyContent: 'center' }}
+                >
+                  <Text className="text-[10px] font-semibold text-[#007aff]">{chip}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
           </View>
+        )}
+
+        {/* Input Bar */}
+        <View className="flex-row items-center bg-neutral-50 rounded-full p-1.5 gap-2 border border-neutral-200">
+          <TextInput
+            value={inputQuery}
+            onChangeText={setInputQuery}
+            onSubmitEditing={() => handleSend(inputQuery)}
+            returnKeyType="send"
+            placeholder="Ask KinGuardian medical questions..."
+            placeholderTextColor="#8e8e93"
+            className="flex-1 px-4 py-2.5 text-xs text-neutral-800 outline-none"
+          />
+          <TouchableOpacity
+            onPress={() => handleSend(inputQuery)}
+            className="w-9 h-9 rounded-full bg-[#007aff] items-center justify-center active:scale-95 shadow-sm"
+          >
+            <Send size={14} color="#ffffff" />
+          </TouchableOpacity>
+        </View>
       </View>
     </KeyboardAvoidingView>
   );

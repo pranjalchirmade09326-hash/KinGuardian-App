@@ -13,7 +13,9 @@ export default function DoctorSummaryRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [copied, setCopied] = useState(false);
   const [shareConfirmOpen, setShareConfirmOpen] = useState(false);
-  const [shareChannel, setShareChannel] = useState<'filenest_link' | 'email' | 'whatsapp'>('filenest_link');
+  const [shareChannel, setShareChannel] = useState<'filenest_link' | 'email' | 'whatsapp'>(
+    'filenest_link'
+  );
   const [sharingConfirmed, setSharingConfirmed] = useState(false);
   const [selectedSections, setSelectedSections] = useState<Record<string, boolean>>({
     medications: true,
@@ -45,12 +47,10 @@ export default function DoctorSummaryRoute() {
     }>
   >([]);
 
-  if (!context) return null;
-
-  const currentBP = context.currentBP;
-  const currentGlucose = context.currentGlucose || '98';
+  const currentBP = context?.currentBP || '';
+  const currentGlucose = context?.currentGlucose || '98';
   const isMom = id === 'mom';
-  const matchedPerson = context.people.find((p) => p.id === id) || context.people[0];
+  const matchedPerson = context?.people.find((p) => p.id === id) || context?.people[0];
 
   const clearSensitiveSummaryCache = () => {
     setFhirAllergies([]);
@@ -65,6 +65,7 @@ export default function DoctorSummaryRoute() {
   };
 
   useEffect(() => {
+    if (!context) return;
     if (!context.consentApproved) {
       clearSensitiveSummaryCache();
       setFhirAccessDenied(true);
@@ -100,7 +101,11 @@ export default function DoctorSummaryRoute() {
           const parsed = reports.map((dr) => {
             const rawDate = dr.effectiveDateTime || dr.issued;
             const dateLabel = rawDate
-              ? new Date(rawDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+              ? new Date(rawDate).toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric'
+                })
               : 'Recent';
             return {
               panel: String(dr.code?.text || 'Laboratory Panel'),
@@ -179,7 +184,9 @@ export default function DoctorSummaryRoute() {
         }
       });
     }
-  }, [matchedPerson?.backendSubjectId, context.activeFamilyId, context.consentApproved]);
+  }, [matchedPerson?.backendSubjectId, context]);
+
+  if (!context) return null;
   const isAccessDenied = !context.consentApproved || fhirAccessDenied;
   const parentAge = matchedPerson?.age || (isMom ? 64 : 68);
   const parentCity = matchedPerson?.city || 'Chennai';
@@ -268,7 +275,9 @@ export default function DoctorSummaryRoute() {
     if (selectedSections.labs) {
       const labLine =
         fhirLabs.length > 0
-          ? fhirLabs.map((l) => `${l.panel}: ${l.values.map((v) => `${v.name} ${v.value}`).join(', ')}`).join('; ')
+          ? fhirLabs
+              .map((l) => `${l.panel}: ${l.values.map((v) => `${v.name} ${v.value}`).join(', ')}`)
+              .join('; ')
           : 'HbA1c 6.4% (Fasting Metabolic panel)';
       lines.push(`Labs: ${labLine}`);
     }
@@ -384,9 +393,7 @@ export default function DoctorSummaryRoute() {
           <View>
             <Text className="text-lg font-black text-[#121c2a]">Doctor Summary</Text>
             <Text className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-              {resolvedFhirId
-                ? `FHIR Patient: ${resolvedFhirId}`
-                : 'Shareable Health Handout'}
+              {resolvedFhirId ? `FHIR Patient: ${resolvedFhirId}` : 'Shareable Health Handout'}
             </Text>
           </View>
         </View>
@@ -405,372 +412,409 @@ export default function DoctorSummaryRoute() {
             </View>
           ) : (
             <>
-          {/* Card Summary Ingest */}
-          <View className="bg-white border border-[#e2dfd9] rounded-[32px] p-6 shadow-sm space-y-5">
-            {/* Patient Demographic */}
-            <View className="space-y-1">
-              <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                Patient & Provider
-              </Text>
-              <Text className="text-xl font-black text-slate-900">{parentName}</Text>
-              <Text className="text-xs text-slate-500 font-bold">
-                {parentAge} Years · {parentCity}, India ·{' '}
-                {fhirProvider
-                  ? `${fhirProvider.name} · ${fhirProvider.facility} (${fhirProvider.phone})`
-                  : 'Dr. Sharma · Apollo Hospital Chennai (+91 44 2829 3333)'}
-              </Text>
-            </View>
+              {/* Card Summary Ingest */}
+              <View className="bg-white border border-[#e2dfd9] rounded-[32px] p-6 shadow-sm space-y-5">
+                {/* Patient Demographic */}
+                <View className="space-y-1">
+                  <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Patient & Provider
+                  </Text>
+                  <Text className="text-xl font-black text-slate-900">{parentName}</Text>
+                  <Text className="text-xs text-slate-500 font-bold">
+                    {parentAge} Years · {parentCity}, India ·{' '}
+                    {fhirProvider
+                      ? `${fhirProvider.name} · ${fhirProvider.facility} (${fhirProvider.phone})`
+                      : 'Dr. Sharma · Apollo Hospital Chennai (+91 44 2829 3333)'}
+                  </Text>
+                </View>
 
-            {/* Allergies & Conditions (FHIR) */}
-            <View className="border-t border-slate-100 pt-4 space-y-2">
-              <Text className="text-[9px] font-black text-[#ba1a1a] uppercase tracking-widest">
-                Allergies & Active Conditions (FHIR)
-              </Text>
-              <View className="space-y-1">
-                <Text className="text-xs text-slate-800 font-bold">
-                  ⚠️ Allergies:{' '}
-                  {fhirAllergies.length > 0
-                    ? fhirAllergies
-                        .map(
-                          (a) =>
-                            `${a.name} (${a.criticality}${a.reaction ? ` · ${a.reaction}` : ''})`
-                        )
-                        .join('; ')
-                    : context.medicalProfiles[matchedPerson?.id || (isMom ? 'mom' : 'dad')]?.allergies?.join(', ') || 'Penicillin (High)'}
-                </Text>
-                <Text className="text-xs text-slate-800 font-bold">
-                  🩺 Conditions:{' '}
-                  {fhirConditions.length > 0
-                    ? fhirConditions.join(' • ')
-                    : context.medicalProfiles[matchedPerson?.id || (isMom ? 'mom' : 'dad')]?.conditions?.join(' • ') ||
-                      (isMom ? 'Type 2 Diabetes, Osteopenia' : 'Essential Hypertension, Hyperlipidemia')}
-                </Text>
-              </View>
-            </View>
-
-            {/* Emergency Contacts */}
-            <View className="border-t border-slate-100 pt-4 space-y-2">
-              <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                Emergency Contacts
-              </Text>
-              <View className="space-y-1">
-                {(context.emergencyContacts.length > 0
-                  ? context.emergencyContacts
-                  : [{ id: 'ec-default', name: 'Priya', relationship: 'Caregiver', phone: '+91 92707 56299' }]
-                )
-                  .slice(0, 3)
-                  .map((c) => (
-                    <Text key={c.id} className="text-xs text-slate-800 font-bold">
-                      📞 {c.name} ({c.relationship}) · {c.phone}
-                    </Text>
-                  ))}
-              </View>
-            </View>
-
-            {/* Current Medications */}
-            <View className="border-t border-slate-100 pt-4 space-y-2">
-              <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                Current medications
-              </Text>
-              <View className="space-y-1.5">
-                {fhirMeds.length > 0 ? (
-                  fhirMeds.map((m, idx) => (
-                    <Text key={idx} className="text-xs text-slate-800 font-bold">
-                      💊 {m.name}{' '}
-                      <Text className="text-slate-400 font-semibold">({m.schedule} · FHIR)</Text>
-                    </Text>
-                  ))
-                ) : (
-                  <>
+                {/* Allergies & Conditions (FHIR) */}
+                <View className="border-t border-slate-100 pt-4 space-y-2">
+                  <Text className="text-[9px] font-black text-[#ba1a1a] uppercase tracking-widest">
+                    Allergies & Active Conditions (FHIR)
+                  </Text>
+                  <View className="space-y-1">
                     <Text className="text-xs text-slate-800 font-bold">
-                      💊 Amlodipine 5mg{' '}
-                      <Text className="text-slate-400 font-semibold">(Daily Morning)</Text>
+                      ⚠️ Allergies:{' '}
+                      {fhirAllergies.length > 0
+                        ? fhirAllergies
+                            .map(
+                              (a) =>
+                                `${a.name} (${a.criticality}${a.reaction ? ` · ${a.reaction}` : ''})`
+                            )
+                            .join('; ')
+                        : context.medicalProfiles[
+                            matchedPerson?.id || (isMom ? 'mom' : 'dad')
+                          ]?.allergies?.join(', ') || 'Penicillin (High)'}
                     </Text>
                     <Text className="text-xs text-slate-800 font-bold">
-                      💊 Atorvastatin 20mg{' '}
-                      <Text className="text-slate-400 font-semibold">(Daily Evening)</Text>
+                      🩺 Conditions:{' '}
+                      {fhirConditions.length > 0
+                        ? fhirConditions.join(' • ')
+                        : context.medicalProfiles[
+                            matchedPerson?.id || (isMom ? 'mom' : 'dad')
+                          ]?.conditions?.join(' • ') ||
+                          (isMom
+                            ? 'Type 2 Diabetes, Osteopenia'
+                            : 'Essential Hypertension, Hyperlipidemia')}
                     </Text>
-                  </>
-                )}
+                  </View>
+                </View>
+
+                {/* Emergency Contacts */}
+                <View className="border-t border-slate-100 pt-4 space-y-2">
+                  <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Emergency Contacts
+                  </Text>
+                  <View className="space-y-1">
+                    {(context.emergencyContacts.length > 0
+                      ? context.emergencyContacts
+                      : [
+                          {
+                            id: 'ec-default',
+                            name: 'Priya',
+                            relationship: 'Caregiver',
+                            phone: '+91 92707 56299'
+                          }
+                        ]
+                    )
+                      .slice(0, 3)
+                      .map((c) => (
+                        <Text key={c.id} className="text-xs text-slate-800 font-bold">
+                          📞 {c.name} ({c.relationship}) · {c.phone}
+                        </Text>
+                      ))}
+                  </View>
+                </View>
+
+                {/* Current Medications */}
+                <View className="border-t border-slate-100 pt-4 space-y-2">
+                  <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Current medications
+                  </Text>
+                  <View className="space-y-1.5">
+                    {fhirMeds.length > 0 ? (
+                      fhirMeds.map((m, idx) => (
+                        <Text key={idx} className="text-xs text-slate-800 font-bold">
+                          💊 {m.name}{' '}
+                          <Text className="text-slate-400 font-semibold">
+                            ({m.schedule} · FHIR)
+                          </Text>
+                        </Text>
+                      ))
+                    ) : (
+                      <>
+                        <Text className="text-xs text-slate-800 font-bold">
+                          💊 Amlodipine 5mg{' '}
+                          <Text className="text-slate-400 font-semibold">(Daily Morning)</Text>
+                        </Text>
+                        <Text className="text-xs text-slate-800 font-bold">
+                          💊 Atorvastatin 20mg{' '}
+                          <Text className="text-slate-400 font-semibold">(Daily Evening)</Text>
+                        </Text>
+                      </>
+                    )}
+                  </View>
+                </View>
+
+                {/* Recent Vitals */}
+                <View className="border-t border-slate-100 pt-4 space-y-2">
+                  <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Recent vitals
+                  </Text>
+                  <View className="space-y-1.5">
+                    <Text className="text-xs text-slate-800 font-bold">
+                      🩺 Blood Pressure:{' '}
+                      <Text className="font-black text-[#ba1a1a]">{currentBP}</Text>
+                    </Text>
+                    <Text className="text-xs text-slate-800 font-bold">
+                      🩺 Fasting Sugar: <Text className="font-black text-[#059669]">98 mg/dL</Text>
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Important Trends */}
+                <View className="border-t border-slate-100 pt-4 space-y-2">
+                  <Text className="text-[9px] font-black text-[#ba1a1a] uppercase tracking-widest">
+                    Important trends
+                  </Text>
+                  <Text className="text-xs text-slate-700 font-bold leading-relaxed">
+                    📈 Midday step activity decreased by 35% over the last 5 days during a 39°C
+                    Chennai temperature spike ({rawParentName} resting indoors).
+                  </Text>
+                </View>
+
+                {/* Recent Labs */}
+                <View className="border-t border-slate-100 pt-4 space-y-2">
+                  <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Recent labs
+                  </Text>
+                  {fhirAccessDenied ? (
+                    <Text className="text-xs text-amber-800 font-semibold">
+                      Clinical lab data is restricted until active authorization and consent are
+                      granted.
+                    </Text>
+                  ) : fhirLabs.length > 0 ? (
+                    <View className="space-y-1.5">
+                      {fhirLabs.map((rep, idx) => (
+                        <View key={idx} className="bg-slate-50 rounded-xl p-2.5 space-y-1">
+                          <Text className="text-xs text-slate-800 font-bold">🧪 {rep.panel}</Text>
+                          <Text className="text-[10px] text-slate-500 font-semibold">
+                            Source: {rep.source} · {rep.dateLabel}
+                          </Text>
+                          <Text className="text-xs text-slate-700 font-bold">
+                            {rep.values.map((v) => `${v.name}: ${v.value}`).join(' · ')}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text className="text-xs text-slate-700 font-bold">
+                      🧪 HbA1c: <Text className="font-black text-[#059669]">6.4%</Text> (Fasting
+                      Metabolic panel - Aug 14)
+                    </Text>
+                  )}
+                </View>
+
+                {/* Symptoms */}
+                <View className="border-t border-slate-100 pt-4 space-y-2">
+                  <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Symptoms
+                  </Text>
+                  <Text className="text-xs text-slate-700 font-bold leading-relaxed">
+                    😴 Mild fatigue registered during Chennai afternoon heat peaks. Verified staying
+                    indoors in AC with hydration checklists.
+                  </Text>
+                </View>
+
+                {/* Questions to Ask */}
+                <View className="border-t border-slate-100 pt-4 space-y-2">
+                  <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Questions for physician
+                  </Text>
+                  <View className="space-y-1.5">
+                    <Text className="text-xs text-slate-700 font-semibold italic">
+                      {`"1. Should we adjust ${parentLabel}'s afternoon diuretic timing on days when Chennai heat peaks above 38°C?"`}
+                    </Text>
+                    <Text className="text-xs text-slate-700 font-semibold italic">
+                      "2. How does the recent 35% steps activity decline correlate with his evening
+                      BP spikes?"
+                    </Text>
+                  </View>
+                </View>
               </View>
-            </View>
 
-            {/* Recent Vitals */}
-            <View className="border-t border-slate-100 pt-4 space-y-2">
-              <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                Recent vitals
-              </Text>
-              <View className="space-y-1.5">
-                <Text className="text-xs text-slate-800 font-bold">
-                  🩺 Blood Pressure: <Text className="font-black text-[#ba1a1a]">{currentBP}</Text>
-                </Text>
-                <Text className="text-xs text-slate-800 font-bold">
-                  🩺 Fasting Sugar: <Text className="font-black text-[#059669]">98 mg/dL</Text>
-                </Text>
-              </View>
-            </View>
-
-            {/* Important Trends */}
-            <View className="border-t border-slate-100 pt-4 space-y-2">
-              <Text className="text-[9px] font-black text-[#ba1a1a] uppercase tracking-widest">
-                Important trends
-              </Text>
-              <Text className="text-xs text-slate-700 font-bold leading-relaxed">
-                📈 Midday step activity decreased by 35% over the last 5 days during a 39°C Chennai
-                temperature spike ({rawParentName} resting indoors).
-              </Text>
-            </View>
-
-            {/* Recent Labs */}
-            <View className="border-t border-slate-100 pt-4 space-y-2">
-              <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                Recent labs
-              </Text>
-              {fhirAccessDenied ? (
-                <Text className="text-xs text-amber-800 font-semibold">
-                  Clinical lab data is restricted until active authorization and consent are granted.
-                </Text>
-              ) : fhirLabs.length > 0 ? (
-                <View className="space-y-1.5">
-                  {fhirLabs.map((rep, idx) => (
-                    <View key={idx} className="bg-slate-50 rounded-xl p-2.5 space-y-1">
-                      <Text className="text-xs text-slate-800 font-bold">
-                        🧪 {rep.panel}
-                      </Text>
-                      <Text className="text-[10px] text-slate-500 font-semibold">
-                        Source: {rep.source} · {rep.dateLabel}
-                      </Text>
-                      <Text className="text-xs text-slate-700 font-bold">
-                        {rep.values.map((v) => `${v.name}: ${v.value}`).join(' · ')}
+              {/* Action CTAs */}
+              <View className="space-y-3">
+                {shareConfirmOpen && (
+                  <View className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 space-y-3">
+                    <View className="flex-row items-center gap-2">
+                      <ShieldCheck size={16} color="#2a14b4" />
+                      <Text className="text-xs font-black text-[#2a14b4] uppercase">
+                        Confirm Recipient &amp; Permitted Channel
                       </Text>
                     </View>
-                  ))}
-                </View>
-              ) : (
-                <Text className="text-xs text-slate-700 font-bold">
-                  🧪 HbA1c: <Text className="font-black text-[#059669]">6.4%</Text> (Fasting Metabolic
-                  panel - Aug 14)
-                </Text>
-              )}
-            </View>
-
-            {/* Symptoms */}
-            <View className="border-t border-slate-100 pt-4 space-y-2">
-              <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                Symptoms
-              </Text>
-              <Text className="text-xs text-slate-700 font-bold leading-relaxed">
-                😴 Mild fatigue registered during Chennai afternoon heat peaks. Verified staying
-                indoors in AC with hydration checklists.
-              </Text>
-            </View>
-
-            {/* Questions to Ask */}
-            <View className="border-t border-slate-100 pt-4 space-y-2">
-              <Text className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                Questions for physician
-              </Text>
-              <View className="space-y-1.5">
-                <Text className="text-xs text-slate-700 font-semibold italic">
-                  {`"1. Should we adjust ${parentLabel}'s afternoon diuretic timing on days when Chennai heat peaks above 38°C?"`}
-                </Text>
-                <Text className="text-xs text-slate-700 font-semibold italic">
-                  "2. How does the recent 35% steps activity decline correlate with his evening BP
-                  spikes?"
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Action CTAs */}
-          <View className="space-y-3">
-            {shareConfirmOpen && (
-              <View className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 space-y-3">
-                <View className="flex-row items-center gap-2">
-                  <ShieldCheck size={16} color="#2a14b4" />
-                  <Text className="text-xs font-black text-[#2a14b4] uppercase">
-                    Confirm Recipient &amp; Permitted Channel
-                  </Text>
-                </View>
-                <Text className="text-xs text-slate-700 font-semibold">
-                  Recipient: Dr. Sharma (Permitted Clinician)
-                </Text>
-                <View className="space-y-1.5">
-                  <Text className="text-[10px] font-black text-slate-500 uppercase">
-                    Select Content to Share
-                  </Text>
-                  <View className="flex-row flex-wrap gap-1.5">
-                    {(
-                      [
-                        { key: 'medications', label: 'Medications' },
-                        { key: 'vitals', label: 'Vitals' },
-                        { key: 'labs', label: 'Labs' },
-                        { key: 'allergies_conditions', label: 'Allergies & Conditions' },
-                        { key: 'contacts', label: 'Emergency Contacts' }
-                      ] as const
-                    ).map((sec) => {
-                      const active = Boolean(selectedSections[sec.key]);
-                      return (
+                    <Text className="text-xs text-slate-700 font-semibold">
+                      Recipient: Dr. Sharma (Permitted Clinician)
+                    </Text>
+                    <View className="space-y-1.5">
+                      <Text className="text-[10px] font-black text-slate-500 uppercase">
+                        Select Content to Share
+                      </Text>
+                      <View className="flex-row flex-wrap gap-1.5">
+                        {(
+                          [
+                            { key: 'medications', label: 'Medications' },
+                            { key: 'vitals', label: 'Vitals' },
+                            { key: 'labs', label: 'Labs' },
+                            { key: 'allergies_conditions', label: 'Allergies & Conditions' },
+                            { key: 'contacts', label: 'Emergency Contacts' }
+                          ] as const
+                        ).map((sec) => {
+                          const active = Boolean(selectedSections[sec.key]);
+                          return (
+                            <TouchableOpacity
+                              key={sec.key}
+                              onPress={() =>
+                                setSelectedSections((prev) => ({
+                                  ...prev,
+                                  [sec.key]: !prev[sec.key]
+                                }))
+                              }
+                              className={`px-2.5 py-1 rounded-full border ${
+                                active
+                                  ? 'bg-emerald-600 border-emerald-600'
+                                  : 'bg-white border-slate-200'
+                              }`}
+                            >
+                              <Text
+                                className={`text-[10px] font-bold ${
+                                  active ? 'text-white' : 'text-slate-600'
+                                }`}
+                              >
+                                {active ? '✓ ' : ''}
+                                {sec.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                    <View className="flex-row gap-2">
+                      {(
+                        [
+                          { key: 'filenest_link', label: 'FileNest Link' },
+                          { key: 'email', label: 'Email' },
+                          { key: 'whatsapp', label: 'WhatsApp' }
+                        ] as const
+                      ).map((ch) => (
                         <TouchableOpacity
-                          key={sec.key}
-                          onPress={() =>
-                            setSelectedSections((prev) => ({
-                              ...prev,
-                              [sec.key]: !prev[sec.key]
-                            }))
-                          }
-                          className={`px-2.5 py-1 rounded-full border ${
-                            active
-                              ? 'bg-emerald-600 border-emerald-600'
-                              : 'bg-white border-slate-200'
+                          key={ch.key}
+                          onPress={() => setShareChannel(ch.key)}
+                          className={`flex-1 py-2 rounded-xl border items-center ${
+                            shareChannel === ch.key
+                              ? 'bg-[#2a14b4] border-[#2a14b4]'
+                              : 'bg-white border-indigo-200'
                           }`}
                         >
                           <Text
                             className={`text-[10px] font-bold ${
-                              active ? 'text-white' : 'text-slate-600'
+                              shareChannel === ch.key ? 'text-white' : 'text-slate-700'
                             }`}
                           >
-                            {active ? '✓ ' : ''}
-                            {sec.label}
+                            {ch.label}
                           </Text>
                         </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-                <View className="flex-row gap-2">
-                  {(
-                    [
-                      { key: 'filenest_link', label: 'FileNest Link' },
-                      { key: 'email', label: 'Email' },
-                      { key: 'whatsapp', label: 'WhatsApp' }
-                    ] as const
-                  ).map((ch) => (
-                    <TouchableOpacity
-                      key={ch.key}
-                      onPress={() => setShareChannel(ch.key)}
-                      className={`flex-1 py-2 rounded-xl border items-center ${
-                        shareChannel === ch.key
-                          ? 'bg-[#2a14b4] border-[#2a14b4]'
-                          : 'bg-white border-indigo-200'
-                      }`}
-                    >
-                      <Text
-                        className={`text-[10px] font-bold ${
-                          shareChannel === ch.key ? 'text-white' : 'text-slate-700'
-                        }`}
+                      ))}
+                    </View>
+                    <View className="flex-row gap-2">
+                      <TouchableOpacity
+                        onPress={() => setShareConfirmOpen(false)}
+                        className="flex-1 bg-white border border-slate-200 py-2.5 rounded-xl items-center"
                       >
-                        {ch.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <View className="flex-row gap-2">
-                  <TouchableOpacity
-                    onPress={() => setShareConfirmOpen(false)}
-                    className="flex-1 bg-white border border-slate-200 py-2.5 rounded-xl items-center"
+                        <Text className="text-xs font-bold text-slate-600">Cancel</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={handleConfirmAndShare}
+                        disabled={sharingConfirmed}
+                        className="flex-1 bg-[#2a14b4] py-2.5 rounded-xl items-center"
+                      >
+                        <Text className="text-xs font-bold text-white">
+                          {sharingConfirmed ? 'Sharing...' : 'Confirm & Share'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+
+                <TouchableOpacity
+                  onPress={() => {
+                    setShareConfirmOpen((prev) => !prev);
+                    context.showToast('Choose sections & channel above, then tap Confirm & Share.');
+                  }}
+                  className="w-full bg-[#2a14b4] py-4.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98 shadow-md"
+                >
+                  <Share2 size={16} color="#ffffff" />
+                  <Text className="text-white font-black text-sm uppercase tracking-wider">
+                    Share with doctor
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleCopySummary}
+                  className={`w-full border py-4.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98 ${
+                    copied ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-[#dee9fc]'
+                  }`}
+                >
+                  {copied ? (
+                    <Check size={16} color="#059669" />
+                  ) : (
+                    <Copy size={16} color="#708090" />
+                  )}
+                  <Text
+                    className={`font-black text-xs uppercase tracking-wider ${
+                      copied ? 'text-emerald-700' : 'text-slate-600'
+                    }`}
                   >
-                    <Text className="text-xs font-bold text-slate-600">Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={handleConfirmAndShare}
-                    disabled={sharingConfirmed}
-                    className="flex-1 bg-[#2a14b4] py-2.5 rounded-xl items-center"
-                  >
-                    <Text className="text-xs font-bold text-white">
-                      {sharingConfirmed ? 'Sharing...' : 'Confirm & Share'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
+                    {copied ? 'Copied to clipboard ✓' : 'Copy summary'}
+                  </Text>
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => {
-                setShareConfirmOpen((prev) => !prev);
-                context.showToast('Choose sections & channel above, then tap Confirm & Share.');
-              }}
-              className="w-full bg-[#2a14b4] py-4.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98 shadow-md"
-            >
-              <Share2 size={16} color="#ffffff" />
-              <Text className="text-white font-black text-sm uppercase tracking-wider">
-                Share with doctor
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={handleCopySummary}
-              className={`w-full border py-4.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98 ${
-                copied ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-[#dee9fc]'
-              }`}
-            >
-              {copied ? <Check size={16} color="#059669" /> : <Copy size={16} color="#708090" />}
-              <Text
-                className={`font-black text-xs uppercase tracking-wider ${
-                  copied ? 'text-emerald-700' : 'text-slate-600'
-                }`}
-              >
-                {copied ? 'Copied to clipboard ✓' : 'Copy summary'}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => {
-                if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function') {
-                  window.print();
-                  context.showToast('Opened print / Save as PDF dialog.');
-                } else {
-                  handleShareSummary();
-                }
-              }}
-              className="w-full bg-[#eef2ff] border border-[#c7d2fe] py-3.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98"
-            >
-              <Text className="text-[#2a14b4] font-black text-xs uppercase tracking-wider">
-                Print / Save Doctor PDF
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={async () => {
-                const bpParts = currentBP.replace('mmHg', '').trim().split('/');
-                const fhirBundle = {
-                  resourceType: 'Bundle',
-                  type: 'document',
-                  entry: [
-                    {
-                      resource: {
-                        resourceType: 'Patient',
-                        id: isMom ? 'mom' : 'dad',
-                        name: [{ text: rawParentName }],
-                        address: [{ city: 'Chennai', country: 'India' }]
-                      }
-                    },
-                    {
-                      resource: {
-                        resourceType: 'Observation',
-                        status: 'final',
-                        code: { coding: [{ system: 'http://loinc.org', code: '85354-9', display: 'Blood pressure' }] },
-                        valueString: currentBP,
-                        component: [
-                          { code: { text: 'Systolic' }, valueQuantity: { value: Number(bpParts[0]) || 138, unit: 'mmHg' } },
-                          { code: { text: 'Diastolic' }, valueQuantity: { value: Number(bpParts[1]) || 88, unit: 'mmHg' } }
-                        ]
-                      }
+                <TouchableOpacity
+                  onPress={() => {
+                    if (
+                      Platform.OS === 'web' &&
+                      typeof window !== 'undefined' &&
+                      typeof window.print === 'function'
+                    ) {
+                      window.print();
+                      context.showToast('Opened print / Save as PDF dialog.');
+                    } else {
+                      handleShareSummary();
                     }
-                  ]
-                };
-                const ok = await copyTextSafely(JSON.stringify(fhirBundle, null, 2));
-                context.showToast(
-                  ok ? 'HL7 FHIR R4 Bundle JSON copied!' : 'Unable to copy FHIR R4 JSON.'
-                );
-              }}
-              className="w-full bg-slate-50 border border-slate-200 py-3.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98"
-            >
-              <Text className="text-slate-600 font-bold text-xs uppercase tracking-wider">
-                Export HL7 FHIR R4 JSON
-              </Text>
-            </TouchableOpacity>
-          </View>
+                  }}
+                  className="w-full bg-[#eef2ff] border border-[#c7d2fe] py-3.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98"
+                >
+                  <Text className="text-[#2a14b4] font-black text-xs uppercase tracking-wider">
+                    Print / Save Doctor PDF
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={async () => {
+                    const bpParts = currentBP.replace('mmHg', '').trim().split('/');
+                    const fhirBundle = {
+                      resourceType: 'Bundle',
+                      type: 'document',
+                      entry: [
+                        {
+                          resource: {
+                            resourceType: 'Patient',
+                            id: isMom ? 'mom' : 'dad',
+                            name: [{ text: rawParentName }],
+                            address: [{ city: 'Chennai', country: 'India' }]
+                          }
+                        },
+                        {
+                          resource: {
+                            resourceType: 'Observation',
+                            status: 'final',
+                            code: {
+                              coding: [
+                                {
+                                  system: 'http://loinc.org',
+                                  code: '85354-9',
+                                  display: 'Blood pressure'
+                                }
+                              ]
+                            },
+                            valueString: currentBP,
+                            component: [
+                              {
+                                code: { text: 'Systolic' },
+                                valueQuantity: { value: Number(bpParts[0]) || 138, unit: 'mmHg' }
+                              },
+                              {
+                                code: { text: 'Diastolic' },
+                                valueQuantity: { value: Number(bpParts[1]) || 88, unit: 'mmHg' }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    };
+                    const ok = await copyTextSafely(JSON.stringify(fhirBundle, null, 2));
+                    context.showToast(
+                      ok ? 'HL7 FHIR R4 Bundle JSON copied!' : 'Unable to copy FHIR R4 JSON.'
+                    );
+                  }}
+                  className="w-full bg-slate-50 border border-slate-200 py-3.5 rounded-2xl flex-row items-center justify-center gap-2 active:scale-98"
+                >
+                  <Text className="text-slate-600 font-bold text-xs uppercase tracking-wider">
+                    Export HL7 FHIR R4 JSON
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </>
           )}
 

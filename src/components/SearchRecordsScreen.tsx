@@ -497,9 +497,7 @@ export const SearchRecordsScreen: React.FC<SearchRecordsScreenProps> = ({
                 className="bg-white rounded-2xl p-4 border border-blue-100 space-y-2"
               >
                 <View className="flex-row items-center justify-between">
-                  <Text className="text-xs font-black text-slate-900 flex-1 pr-2">
-                    {rep.panel}
-                  </Text>
+                  <Text className="text-xs font-black text-slate-900 flex-1 pr-2">{rep.panel}</Text>
                   <View className="bg-blue-50 px-2 py-0.5 rounded-full">
                     <Text className="text-[9px] font-bold text-[#007aff]">FHIR R4</Text>
                   </View>

@@ -47,8 +47,7 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
 
   const matchedPerson = context.people.find((p) => p.id === personId);
   const isMom =
-    personId === 'mom' ||
-    (matchedPerson?.relationship || '').toLowerCase().includes('mother');
+    personId === 'mom' || (matchedPerson?.relationship || '').toLowerCase().includes('mother');
   const fallbackPersonKey = isMom ? 'mom' : 'dad';
 
   const personMeds = context.medications.filter(
@@ -61,14 +60,62 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
         ? []
         : isMom
           ? [
-              { id: 'mock-m1', personId, name: 'Metformin', dose: '500 mg', frequency: 'Daily Morning', scheduledTime: '8:00 AM', status: 'taken' },
-              { id: 'mock-m2', personId, name: 'Amlodipine', dose: '5 mg', frequency: 'Daily Morning', scheduledTime: '8:00 AM', status: 'taken' },
-              { id: 'mock-m3', personId, name: 'Calcium + Vitamin D3', dose: '500 mg', frequency: 'Daily Evening', scheduledTime: '9:00 PM', status: 'upcoming' }
+              {
+                id: 'mock-m1',
+                personId,
+                name: 'Metformin',
+                dose: '500 mg',
+                frequency: 'Daily Morning',
+                scheduledTime: '8:00 AM',
+                status: 'taken'
+              },
+              {
+                id: 'mock-m2',
+                personId,
+                name: 'Amlodipine',
+                dose: '5 mg',
+                frequency: 'Daily Morning',
+                scheduledTime: '8:00 AM',
+                status: 'taken'
+              },
+              {
+                id: 'mock-m3',
+                personId,
+                name: 'Calcium + Vitamin D3',
+                dose: '500 mg',
+                frequency: 'Daily Evening',
+                scheduledTime: '9:00 PM',
+                status: 'upcoming'
+              }
             ]
           : [
-              { id: 'mock-m1', personId, name: 'Amlodipine', dose: '5 mg', frequency: 'Daily Morning', scheduledTime: '8:00 AM', status: 'taken' },
-              { id: 'mock-m2', personId, name: 'Atorvastatin', dose: '20 mg', frequency: 'Daily Evening', scheduledTime: '8:00 PM', status: 'upcoming' },
-              { id: 'mock-m3', personId, name: 'Metformin', dose: '500 mg', frequency: 'Daily Morning', scheduledTime: '8:00 AM', status: 'taken' }
+              {
+                id: 'mock-m1',
+                personId,
+                name: 'Amlodipine',
+                dose: '5 mg',
+                frequency: 'Daily Morning',
+                scheduledTime: '8:00 AM',
+                status: 'taken'
+              },
+              {
+                id: 'mock-m2',
+                personId,
+                name: 'Atorvastatin',
+                dose: '20 mg',
+                frequency: 'Daily Evening',
+                scheduledTime: '8:00 PM',
+                status: 'upcoming'
+              },
+              {
+                id: 'mock-m3',
+                personId,
+                name: 'Metformin',
+                dose: '500 mg',
+                frequency: 'Daily Morning',
+                scheduledTime: '8:00 AM',
+                status: 'taken'
+              }
             ];
 
   const personAppts = context.appointments.filter(
@@ -104,7 +151,9 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
               id: 'mock-e1',
               personId,
               title: isMom ? 'Morning Fasting Sugar Check' : 'Blood Pressure Check-in',
-              subtitle: isMom ? '104 mg/dL · Within normal range' : '138/88 mmHg · Logged via Omron Monitor',
+              subtitle: isMom
+                ? '104 mg/dL · Within normal range'
+                : '138/88 mmHg · Logged via Omron Monitor',
               date: 'Today · 8:30 AM'
             },
             {
@@ -146,9 +195,7 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
           ];
 
   const parent =
-    context.familyMembers.find(
-      (p) => p.id === personId || p.backendSubjectId === personId
-    ) ||
+    context.familyMembers.find((p) => p.id === personId || p.backendSubjectId === personId) ||
     context.familyMembers.find((p) =>
       personId === 'dad'
         ? p.id === 'dad' || p.relationship?.toLowerCase().includes('father')
@@ -160,10 +207,7 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
     return (
       <View className="flex-1 bg-[#fbfaf7] items-center justify-center p-6 space-y-4">
         <Text className="text-base font-bold text-slate-800">Parent profile not found</Text>
-        <TouchableOpacity
-          onPress={onBack}
-          className="bg-[#007aff] px-5 py-2.5 rounded-xl"
-        >
+        <TouchableOpacity onPress={onBack} className="bg-[#007aff] px-5 py-2.5 rounded-xl">
           <Text className="text-white text-xs font-bold">Back to Dashboard</Text>
         </TouchableOpacity>
       </View>
@@ -179,8 +223,18 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
     false;
 
   // Vitals check for real vs demo data (filter out un-cleared initial demo entries on real accounts)
-  const DEMO_BP_TIMES = new Set(['8:45 PM|138|Omron Monitor', '8:30 PM|136|Omron Monitor', '9:10 PM|140|Apple Health', '8:15 PM|134|Omron Monitor']);
-  const DEMO_GLU_TIMES = new Set(['8:00 AM|98|Dexcom G7 CGM', '8:15 AM|102|Dexcom G7 CGM', '8:00 AM|94|Dexcom G7 CGM', '8:30 AM|96|Dexcom G7 CGM']);
+  const DEMO_BP_TIMES = new Set([
+    '8:45 PM|138|Omron Monitor',
+    '8:30 PM|136|Omron Monitor',
+    '9:10 PM|140|Apple Health',
+    '8:15 PM|134|Omron Monitor'
+  ]);
+  const DEMO_GLU_TIMES = new Set([
+    '8:00 AM|98|Dexcom G7 CGM',
+    '8:15 AM|102|Dexcom G7 CGM',
+    '8:00 AM|94|Dexcom G7 CGM',
+    '8:30 AM|96|Dexcom G7 CGM'
+  ]);
   const rawReadings = Array.isArray(readingsHistory) ? readingsHistory : [];
   const realReadings = context.isDemoAccount
     ? rawReadings
@@ -386,7 +440,8 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
             <View className="space-y-0.5">
               <Text className="text-xl font-black text-[#121c2a]">{parent.name}</Text>
               <Text className="text-xs text-slate-500 font-bold">
-                {parent.age || 65} · {parent.relationship || parent.relation || (isDad ? 'Father' : 'Mother')}
+                {parent.age || 65} ·{' '}
+                {parent.relationship || parent.relation || (isDad ? 'Father' : 'Mother')}
               </Text>
               <Text className="text-[10px] text-slate-400 font-semibold">
                 {parent.city || 'India'}
@@ -474,7 +529,9 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
               <View className="flex-row items-center gap-2 pt-1 border-t border-slate-100">
                 <View className="flex-row items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
                   <CheckCircle2 size={10} color="#059669" />
-                  <Text className="text-[9px] font-bold text-emerald-700">Apple Watch (8m ago)</Text>
+                  <Text className="text-[9px] font-bold text-emerald-700">
+                    Apple Watch (8m ago)
+                  </Text>
                 </View>
                 <View className="flex-row items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
                   <CheckCircle2 size={10} color="#059669" />
@@ -688,34 +745,34 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
           </Text>
           <View className="bg-white border border-[#e2dfd9] rounded-3xl p-4.5 shadow-sm space-y-3">
             {displayMeds.map((m) => (
-                <View
-                  key={m.id}
-                  className="flex-row items-center justify-between py-2 border-b border-slate-50 last:border-0 last:pb-0"
-                >
-                  <View className="flex-row items-center gap-3">
-                    <View className="w-8 h-8 rounded-full bg-[#f4effc] items-center justify-center">
-                      <Pill size={14} color="#2a14b4" />
-                    </View>
-                    <View>
-                      <Text className="text-xs font-black text-slate-800">
-                        {m.name} {m.dose}
-                      </Text>
-                      <Text className="text-[9px] text-slate-400 font-semibold">
-                        {m.frequency} • {m.scheduledTime}
-                      </Text>
-                    </View>
+              <View
+                key={m.id}
+                className="flex-row items-center justify-between py-2 border-b border-slate-50 last:border-0 last:pb-0"
+              >
+                <View className="flex-row items-center gap-3">
+                  <View className="w-8 h-8 rounded-full bg-[#f4effc] items-center justify-center">
+                    <Pill size={14} color="#2a14b4" />
                   </View>
-                  <View
-                    className={`px-2.5 py-0.5 rounded-full ${m.status === 'taken' ? 'bg-emerald-50' : 'bg-amber-50'}`}
-                  >
-                    <Text
-                      className={`text-[8px] font-black uppercase ${m.status === 'taken' ? 'text-emerald-700' : 'text-amber-700'}`}
-                    >
-                      {m.status}
+                  <View>
+                    <Text className="text-xs font-black text-slate-800">
+                      {m.name} {m.dose}
+                    </Text>
+                    <Text className="text-[9px] text-slate-400 font-semibold">
+                      {m.frequency} • {m.scheduledTime}
                     </Text>
                   </View>
                 </View>
-              ))}
+                <View
+                  className={`px-2.5 py-0.5 rounded-full ${m.status === 'taken' ? 'bg-emerald-50' : 'bg-amber-50'}`}
+                >
+                  <Text
+                    className={`text-[8px] font-black uppercase ${m.status === 'taken' ? 'text-emerald-700' : 'text-amber-700'}`}
+                  >
+                    {m.status}
+                  </Text>
+                </View>
+              </View>
+            ))}
           </View>
         </View>
 
@@ -726,23 +783,23 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
           </Text>
           <View className="bg-white border border-[#e2dfd9] rounded-3xl p-4.5 shadow-sm space-y-3">
             {displayAppts.map((a) => (
-                <View key={a.id} className="flex-row items-start justify-between py-2">
-                  <View className="flex-row items-start gap-3">
-                    <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
-                      <Calendar size={14} color="#ba1a1a" />
-                    </View>
-                    <View className="space-y-0.5">
-                      <Text className="text-xs font-black text-slate-800">{a.specialty} Visit</Text>
-                      <Text className="text-[10px] text-slate-400 font-semibold">
-                        {a.doctorName} • {a.location}
-                      </Text>
-                      <Text className="text-[9px] text-[#2a14b4] font-bold">
-                        {a.date} at {a.time}
-                      </Text>
-                    </View>
+              <View key={a.id} className="flex-row items-start justify-between py-2">
+                <View className="flex-row items-start gap-3">
+                  <View className="w-8 h-8 rounded-full bg-rose-50 items-center justify-center shrink-0">
+                    <Calendar size={14} color="#ba1a1a" />
+                  </View>
+                  <View className="space-y-0.5">
+                    <Text className="text-xs font-black text-slate-800">{a.specialty} Visit</Text>
+                    <Text className="text-[10px] text-slate-400 font-semibold">
+                      {a.doctorName} • {a.location}
+                    </Text>
+                    <Text className="text-[9px] text-[#2a14b4] font-bold">
+                      {a.date} at {a.time}
+                    </Text>
                   </View>
                 </View>
-              ))}
+              </View>
+            ))}
           </View>
         </View>
 
@@ -753,15 +810,15 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
           </Text>
           <View className="bg-white border border-[#e2dfd9] rounded-3xl p-4.5 shadow-sm space-y-4">
             {displayEvents.map((rec) => (
-                <View key={rec.id} className="flex-row items-start gap-3">
-                  <View className="w-2.5 h-2.5 rounded-full bg-[#2a14b4] mt-1.5 shrink-0" />
-                  <View className="flex-1 space-y-0.5">
-                    <Text className="text-xs font-black text-slate-800">{rec.title}</Text>
-                    <Text className="text-[10px] text-slate-400 font-medium">{rec.subtitle}</Text>
-                    <Text className="text-[8px] text-slate-400 font-bold">{rec.date}</Text>
-                  </View>
+              <View key={rec.id} className="flex-row items-start gap-3">
+                <View className="w-2.5 h-2.5 rounded-full bg-[#2a14b4] mt-1.5 shrink-0" />
+                <View className="flex-1 space-y-0.5">
+                  <Text className="text-xs font-black text-slate-800">{rec.title}</Text>
+                  <Text className="text-[10px] text-slate-400 font-medium">{rec.subtitle}</Text>
+                  <Text className="text-[8px] text-slate-400 font-bold">{rec.date}</Text>
                 </View>
-              ))}
+              </View>
+            ))}
           </View>
         </View>
 
@@ -772,26 +829,26 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
           </Text>
           <View className="bg-white border border-[#e2dfd9] rounded-3xl p-4.5 shadow-sm space-y-3">
             {displayInsights.map((insight) => (
-                <View key={insight.id} className="space-y-1.5">
-                  <View className="flex-row items-center gap-2">
-                    <Sparkles size={14} color="#2a14b4" fill="#2a14b4" />
-                    <Text className="text-xs font-black text-slate-800">{insight.title}</Text>
-                  </View>
-                  <Text className="text-[10px] text-slate-500 font-medium leading-relaxed">
-                    {insight.summary}
-                  </Text>
-                  <View className="flex-row gap-1.5 flex-wrap">
-                    {insight.sources.map((src, sIdx) => (
-                      <View
-                        key={sIdx}
-                        className="bg-slate-50 px-2 py-0.5 rounded-full border border-slate-100"
-                      >
-                        <Text className="text-[8px] font-bold text-slate-400">{src}</Text>
-                      </View>
-                    ))}
-                  </View>
+              <View key={insight.id} className="space-y-1.5">
+                <View className="flex-row items-center gap-2">
+                  <Sparkles size={14} color="#2a14b4" fill="#2a14b4" />
+                  <Text className="text-xs font-black text-slate-800">{insight.title}</Text>
                 </View>
-              ))}
+                <Text className="text-[10px] text-slate-500 font-medium leading-relaxed">
+                  {insight.summary}
+                </Text>
+                <View className="flex-row gap-1.5 flex-wrap">
+                  {insight.sources.map((src, sIdx) => (
+                    <View
+                      key={sIdx}
+                      className="bg-slate-50 px-2 py-0.5 rounded-full border border-slate-100"
+                    >
+                      <Text className="text-[8px] font-bold text-slate-400">{src}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ))}
           </View>
         </View>
 
@@ -818,12 +875,13 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
                 </Text>
               </View>
               <View className="items-center">
-                <Text className="text-[10px] font-black text-slate-800 text-center" numberOfLines={1}>
+                <Text
+                  className="text-[10px] font-black text-slate-800 text-center"
+                  numberOfLines={1}
+                >
                   {context.coordinatorName || 'You'}
                 </Text>
-                <Text className="text-[8px] text-[#2a14b4] font-bold text-center">
-                  Coordinator
-                </Text>
+                <Text className="text-[8px] text-[#2a14b4] font-bold text-center">Coordinator</Text>
               </View>
             </View>
 
@@ -831,8 +889,7 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
             {(context.emergencyContacts || [])
               .filter(
                 (c) =>
-                  c.name &&
-                  c.name.trim().toLowerCase() !== (parent.name || '').trim().toLowerCase()
+                  c.name && c.name.trim().toLowerCase() !== (parent.name || '').trim().toLowerCase()
               )
               .map((contact) => (
                 <View
@@ -851,7 +908,10 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
                     >
                       {contact.name}
                     </Text>
-                    <Text className="text-[8px] text-slate-400 font-bold text-center" numberOfLines={1}>
+                    <Text
+                      className="text-[8px] text-slate-400 font-bold text-center"
+                      numberOfLines={1}
+                    >
                       {contact.relationship || 'Caregiver'}
                     </Text>
                   </View>
@@ -962,7 +1022,9 @@ export const VitalsDetailScreen: React.FC<VitalsDetailScreenProps> = ({
                     />
                   </View>
                   <View className="flex-1 space-y-1.5">
-                    <Text className="text-[10px] font-bold text-[#777586] uppercase">Diastolic</Text>
+                    <Text className="text-[10px] font-bold text-[#777586] uppercase">
+                      Diastolic
+                    </Text>
                     <TextInput
                       value={diastolicInput}
                       onChangeText={(value) => {

@@ -2,8 +2,7 @@ import { Platform } from 'react-native';
 
 export type SiteMode = 'marketing' | 'app' | 'combined';
 
-export const APP_ORIGIN =
-  process.env.EXPO_PUBLIC_APP_URL || 'https://app.kinguardian.space';
+export const APP_ORIGIN = process.env.EXPO_PUBLIC_APP_URL || 'https://app.kinguardian.space';
 export const MARKETING_ORIGIN =
   process.env.EXPO_PUBLIC_MARKETING_URL || 'https://www.kinguardian.space';
 

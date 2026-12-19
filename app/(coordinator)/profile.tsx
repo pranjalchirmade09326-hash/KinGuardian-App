@@ -110,8 +110,7 @@ export default function CoordinatorProfileRoute() {
                   {user?.name || context.coordinatorName || 'Coordinator'}
                 </Text>
                 <Text className="text-xs text-neutral-400 mt-1 font-semibold">
-                  {user?.city || 'London'}, {user?.country || 'United Kingdom'} (
-                  {timezoneLabel})
+                  {user?.city || 'London'}, {user?.country || 'United Kingdom'} ({timezoneLabel})
                 </Text>
                 {user?.phone ? (
                   <Text className="text-[10px] text-neutral-400 font-medium mt-0.5">

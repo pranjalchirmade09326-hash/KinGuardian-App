@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from uuid import UUID
 
@@ -176,7 +176,7 @@ async def _assert_fhir_access(
         session = await require_authenticated_session(authorization)
     except AppError as exc:
         await _log_fhir_denial(None, resource_type, str(subject_id), exc.code)
-        raise AppError("Authentication required.", status.HTTP_401_UNAUTHORIZED, "UNAUTHORIZED")
+        raise AppError(status.HTTP_401_UNAUTHORIZED, "UNAUTHORIZED", "Authentication required.") from exc
 
     user_id = str(session.get("sub") or "")
     subj_res = await query(
@@ -185,7 +185,7 @@ async def _assert_fhir_access(
     )
     if not subj_res.rows:
         await _log_fhir_denial(user_id or None, resource_type, str(subject_id), "IAM_ACCESS_DENIED")
-        raise AppError("Access denied.", status.HTTP_403_FORBIDDEN, "FORBIDDEN")
+        raise AppError(status.HTTP_403_FORBIDDEN, "FORBIDDEN", "Access denied.")
 
     subj = subj_res.rows[0]
     authorized = bool(user_id and subj.get("user_id") and str(subj["user_id"]) == user_id)
@@ -210,13 +210,15 @@ async def _assert_fhir_access(
 
     if not authorized:
         await _log_fhir_denial(user_id or None, resource_type, str(subj["id"]), "IAM_ACCESS_DENIED")
-        raise AppError("Access denied.", status.HTTP_403_FORBIDDEN, "FORBIDDEN")
+        raise AppError(status.HTTP_403_FORBIDDEN, "FORBIDDEN", "Access denied.")
 
     try:
         await _assert_fhir_consent_active(UUID(str(subj["id"])))
     except AppError as exc:
         await _log_fhir_denial(user_id or None, resource_type, str(subj["id"]), exc.code)
-        raise AppError("Access denied: consent inactive.", status.HTTP_403_FORBIDDEN, exc.code)
+        raise AppError(
+            status.HTTP_403_FORBIDDEN, exc.code, "Access denied: consent inactive."
+        ) from exc
 
     return subj
 
@@ -558,10 +560,10 @@ async def search_fhir_appointments(
         except Exception:
             pass
         raise AppError(
-            "FHIR Appointment service is temporarily unavailable. Please retry shortly.",
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "FHIR_TEMPORARILY_UNAVAILABLE",
-        )
+            "FHIR Appointment service is temporarily unavailable. Please retry shortly.",
+        ) from exc
     entries = [
         {
             "resource": {

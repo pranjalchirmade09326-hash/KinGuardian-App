@@ -327,6 +327,7 @@ async def get_document_reference(
 
 async def _assert_document_access(authorization: str, doc: dict) -> str:
     from datetime import datetime, timezone
+
     from src.routes.care import require_authenticated_session
 
     session = await require_authenticated_session(authorization)

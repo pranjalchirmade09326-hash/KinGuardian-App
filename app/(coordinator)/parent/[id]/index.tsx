@@ -33,10 +33,14 @@ export default function ParentDetailRoute() {
           .filter((r: any) => r && r.resourceType === 'Observation')
           .map((obs: any) => {
             const sysComp = obs.component?.find((c: any) =>
-              String(c.code?.text || '').toLowerCase().includes('systolic')
+              String(c.code?.text || '')
+                .toLowerCase()
+                .includes('systolic')
             );
             const diaComp = obs.component?.find((c: any) =>
-              String(c.code?.text || '').toLowerCase().includes('diastolic')
+              String(c.code?.text || '')
+                .toLowerCase()
+                .includes('diastolic')
             );
             const val = sysComp?.valueQuantity?.value
               ? `${sysComp.valueQuantity.value}/${diaComp?.valueQuantity?.value || 80} ${
@@ -46,7 +50,12 @@ export default function ParentDetailRoute() {
                 `${obs.valueQuantity?.value ?? ''} ${obs.valueQuantity?.unit || ''}`.trim();
             const dt = obs.effectiveDateTime ? new Date(obs.effectiveDateTime) : new Date();
             const dateStr = !Number.isNaN(dt.getTime())
-              ? dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+              ? dt.toLocaleString([], {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })
               : 'Recent';
             return {
               date: dateStr,

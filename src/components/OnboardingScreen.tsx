@@ -454,12 +454,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 Connected!
               </Text>
               <Text className="text-base font-semibold text-neutral-700 text-center leading-snug px-4">
-                “You're now connected to {parentName || context?.primaryParentName || 'your parent'}.”
+                “You're now connected to {parentName || context?.primaryParentName || 'your parent'}
+                .”
               </Text>
               <Text className="text-xs text-neutral-400 text-center leading-normal px-6">
-                {parentName || context?.primaryParentName || 'Parent'}'s wearable and health
-                updates will now sync automatically. {context?.coordinatorName || 'Coordinator'} is
-                active as primary coordinator.
+                {parentName || context?.primaryParentName || 'Parent'}'s wearable and health updates
+                will now sync automatically. {context?.coordinatorName || 'Coordinator'} is active
+                as primary coordinator.
               </Text>
 
               {inviteMethod === 'WhatsApp' && (

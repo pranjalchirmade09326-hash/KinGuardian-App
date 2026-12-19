@@ -66,7 +66,9 @@ export default function ParentProfileRoute() {
   );
   const [parentNotes, setParentNotes] = useState(
     user?.emergency_notes ||
-      (context?.isDemoAccount ? 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.' : '')
+      (context?.isDemoAccount
+        ? 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.'
+        : '')
   );
 
   if (!context) return null;
@@ -79,7 +81,9 @@ export default function ParentProfileRoute() {
     setParentBloodGroup(user?.blood_group || (context.isDemoAccount ? 'B+' : ''));
     setParentNotes(
       user?.emergency_notes ||
-        (context.isDemoAccount ? 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.' : '')
+        (context.isDemoAccount
+          ? 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.'
+          : '')
     );
     setShowInfoModal(true);
   };
@@ -135,7 +139,8 @@ export default function ParentProfileRoute() {
     },
     {
       title: 'My family',
-      description: context.userFamilies[0]?.name || `${context.coordinatorName} · Family Care Circle`,
+      description:
+        context.userFamilies[0]?.name || `${context.coordinatorName} · Family Care Circle`,
       icon: Users,
       color: '#007aff',
       bgColor: '#eff6ff'
@@ -300,8 +305,8 @@ export default function ParentProfileRoute() {
                   </Text>
                   <Text className="text-xs text-neutral-500 font-semibold leading-relaxed">
                     Sharing lets {context.coordinatorName} look out for your health remotely, and
-                    lets your trusted caregivers check off your daily medication logs. We encrypt all
-                    documents and telemetry. You are always in control of who sees what.
+                    lets your trusted caregivers check off your daily medication logs. We encrypt
+                    all documents and telemetry. You are always in control of who sees what.
                   </Text>
                 </View>
 
@@ -319,12 +324,14 @@ export default function ParentProfileRoute() {
                       context.setConsentApproved(val);
                       import('../../src/services/api-client/client')
                         .then(({ apiClient }) => {
-                          const targetSubjectId = user?.id || '22222222-2222-4222-8222-222222222222';
+                          const targetSubjectId =
+                            user?.id || '22222222-2222-4222-8222-222222222222';
                           if (val) {
                             return apiClient.consents.grant({
                               family_id: 'kinguardian-family-01',
                               subject_id: targetSubjectId,
-                              grantee_profile_id: user?.id || '11111111-1111-4111-8111-111111111111',
+                              grantee_profile_id:
+                                user?.id || '11111111-1111-4111-8111-111111111111',
                               scope: {
                                 vitals: true,
                                 medications: true,
@@ -473,7 +480,8 @@ export default function ParentProfileRoute() {
                                   .then(({ apiClient }) =>
                                     apiClient.consents.grant({
                                       family_id: 'kinguardian-family-01',
-                                      subject_id: user?.id || '22222222-2222-4222-8222-222222222222',
+                                      subject_id:
+                                        user?.id || '22222222-2222-4222-8222-222222222222',
                                       grantee_profile_id: '11111111-1111-4111-8111-111111111111',
                                       scope: {
                                         vitals: true,
@@ -562,20 +570,26 @@ export default function ParentProfileRoute() {
                         </Text>
                       </View>
                       <View className="bg-emerald-50 px-2.5 py-1 rounded-full">
-                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">Active</Text>
+                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">
+                          Active
+                        </Text>
                       </View>
                     </View>
                   ))}
                   {context.isDemoAccount && (context.emergencyContacts || []).length === 0 && (
                     <View className="bg-white border border-neutral-100 rounded-xl p-4 flex-row justify-between items-center">
                       <View className="space-y-0.5">
-                        <Text className="text-xs font-bold text-neutral-800">Priya (Caregiver)</Text>
+                        <Text className="text-xs font-bold text-neutral-800">
+                          Priya (Caregiver)
+                        </Text>
                         <Text className="text-[10px] text-neutral-400 font-semibold">
                           Care Companion · Bengaluru
                         </Text>
                       </View>
                       <View className="bg-emerald-50 px-2.5 py-1 rounded-full">
-                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">Active</Text>
+                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">
+                          Active
+                        </Text>
                       </View>
                     </View>
                   )}
@@ -748,7 +762,10 @@ export default function ParentProfileRoute() {
                   <X size={20} color="#8e8e93" />
                 </TouchableOpacity>
               </View>
-              <ScrollView className="space-y-2.5" contentContainerStyle={{ gap: 8, paddingBottom: 16 }}>
+              <ScrollView
+                className="space-y-2.5"
+                contentContainerStyle={{ gap: 8, paddingBottom: 16 }}
+              >
                 {[
                   { code: 'en', label: 'English (US)', native: 'English' },
                   { code: 'hi', label: 'Hindi', native: 'हिन्दी' },
@@ -785,11 +802,11 @@ export default function ParentProfileRoute() {
                     >
                       <View>
                         <Text className="text-sm font-bold text-neutral-900">{lang.label}</Text>
-                        <Text className="text-xs font-semibold text-neutral-500">{lang.native}</Text>
+                        <Text className="text-xs font-semibold text-neutral-500">
+                          {lang.native}
+                        </Text>
                       </View>
-                      {active && (
-                        <Text className="text-xs font-bold text-[#007aff]">✓ Active</Text>
-                      )}
+                      {active && <Text className="text-xs font-bold text-[#007aff]">✓ Active</Text>}
                     </TouchableOpacity>
                   );
                 })}
@@ -908,7 +925,8 @@ export default function ParentProfileRoute() {
                       : 'Connect to Your Coordinator'}
                   </Text>
                   <Text className="text-[11px] text-neutral-500">
-                    Enter the 6-character Family Invite Code shared by your coordinator (e.g. KG-A1B2C3).
+                    Enter the 6-character Family Invite Code shared by your coordinator (e.g.
+                    KG-A1B2C3).
                   </Text>
                   <View className="flex-row gap-2">
                     <TextInput

@@ -468,13 +468,23 @@ export const WearableStoreSection: React.FC<WearableStoreSectionProps> = ({ onVi
                     <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>
                       {selectedProduct.name}
                     </Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#007aff', marginTop: 4 }}>
-                      {selectedProduct.priceUsd} ({selectedProduct.priceInr}) · Pre-paired & Free India Shipping
+                    <Text
+                      style={{ fontSize: 13, fontWeight: '700', color: '#007aff', marginTop: 4 }}
+                    >
+                      {selectedProduct.priceUsd} ({selectedProduct.priceInr}) · Pre-paired & Free
+                      India Shipping
                     </Text>
                   </View>
 
                   <View>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 6 }}>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: colors.textSecondary,
+                        marginBottom: 6
+                      }}
+                    >
                       Parent / Recipient Name
                     </Text>
                     <TextInput
@@ -496,7 +506,14 @@ export const WearableStoreSection: React.FC<WearableStoreSectionProps> = ({ onVi
                   </View>
 
                   <View>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 6 }}>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: colors.textSecondary,
+                        marginBottom: 6
+                      }}
+                    >
                       Delivery City in India
                     </Text>
                     <TextInput
@@ -518,7 +535,14 @@ export const WearableStoreSection: React.FC<WearableStoreSectionProps> = ({ onVi
                   </View>
 
                   <View>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 6 }}>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: colors.textSecondary,
+                        marginBottom: 6
+                      }}
+                    >
                       WhatsApp / Contact Number
                     </Text>
                     <TextInput
@@ -573,12 +597,28 @@ export const WearableStoreSection: React.FC<WearableStoreSectionProps> = ({ onVi
                   >
                     <CheckCircle2 size={30} color="#16a34a" />
                   </View>
-                  <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text, textAlign: 'center' }}>
+                  <Text
+                    style={{
+                      fontSize: 16,
+                      fontWeight: '800',
+                      color: colors.text,
+                      textAlign: 'center'
+                    }}
+                  >
                     {selectedProduct.name} Reserved!
                   </Text>
-                  <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 }}>
-                    Order ID: {orderConfirmedId}{'\n'}
-                    Our India Care Concierge will pre-configure the device for {parentName} in {city} and send tracking details on {phone}.
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      color: colors.textSecondary,
+                      textAlign: 'center',
+                      lineHeight: 20
+                    }}
+                  >
+                    Order ID: {orderConfirmedId}
+                    {'\n'}
+                    Our India Care Concierge will pre-configure the device for {parentName} in{' '}
+                    {city} and send tracking details on {phone}.
                   </Text>
                   <TouchableOpacity
                     onPress={() => setSelectedProduct(null)}

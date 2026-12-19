@@ -95,6 +95,7 @@ export class DrGodlyApiClient {
       params?: Record<string, string>;
       idempotencyKey?: string;
       customHeaders?: Record<string, string>;
+      timeoutMs?: number;
     } = {}
   ): Promise<T> {
     const token = await this.getActiveToken();
@@ -120,8 +121,9 @@ export class DrGodlyApiClient {
       headers['Idempotency-Key'] = options.idempotencyKey;
     }
 
+    const requestTimeoutMs = options.timeoutMs ?? this.timeoutMs;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), requestTimeoutMs);
 
     try {
       const res = await fetch(url, {
@@ -149,7 +151,7 @@ export class DrGodlyApiClient {
     } catch (err: any) {
       clearTimeout(timeoutId);
       if (err.name === 'AbortError') {
-        throw new Error(`Request timeout after ${this.timeoutMs}ms`);
+        throw new Error(`Request timeout after ${requestTimeoutMs}ms`);
       }
       throw err;
     }
@@ -173,21 +175,19 @@ export class DrGodlyApiClient {
   public readonly families = {
     list: () =>
       this.request<
-        ApiResponse<Array<{ id: string; name: string; invite_code?: string; coordinator_name?: string }>>
+        ApiResponse<
+          Array<{ id: string; name: string; invite_code?: string; coordinator_name?: string }>
+        >
       >('GET', '/api/v1/families'),
     create: (name: string, primaryCoordinatorProfileId?: string) =>
       this.request<
         ApiResponse<{ id: string; name: string; invite_code?: string; membership?: any }>
-      >(
-        'POST',
-        '/api/v1/families',
-        {
-          body: {
-            name,
-            primary_coordinator_profile_id: primaryCoordinatorProfileId || null
-          }
+      >('POST', '/api/v1/families', {
+        body: {
+          name,
+          primary_coordinator_profile_id: primaryCoordinatorProfileId || null
         }
-      ),
+      }),
     joinByCode: (code: string) =>
       this.request<
         ApiResponse<{
@@ -250,7 +250,9 @@ export class DrGodlyApiClient {
     getFhirConditions: (subjectId: UUID) =>
       this.request<any>('GET', '/api/v1/fhir/Condition', { params: { patient: subjectId } }),
     getFhirAllergies: (subjectId: UUID) =>
-      this.request<any>('GET', '/api/v1/fhir/AllergyIntolerance', { params: { patient: subjectId } }),
+      this.request<any>('GET', '/api/v1/fhir/AllergyIntolerance', {
+        params: { patient: subjectId }
+      }),
     getFhirDiagnosticReports: (subjectId: UUID) =>
       this.request<any>('GET', '/api/v1/fhir/DiagnosticReport', { params: { patient: subjectId } }),
     calculateTrends: (subjectId: UUID) =>
@@ -273,7 +275,10 @@ export class DrGodlyApiClient {
         body: payload
       }),
     listWearableConnections: (subjectId: UUID) =>
-      this.request<ApiResponse<any[]>>('GET', `/api/v1/subjects/${subjectId}/wearables/connections`),
+      this.request<ApiResponse<any[]>>(
+        'GET',
+        `/api/v1/subjects/${subjectId}/wearables/connections`
+      ),
     getWearableActivity: (subjectId: UUID) =>
       this.request<ApiResponse<any[]>>('GET', `/api/v1/subjects/${subjectId}/wearables/activity`),
     getWearableLatest: (subjectId: UUID) =>
@@ -282,11 +287,9 @@ export class DrGodlyApiClient {
         `/api/v1/subjects/${subjectId}/wearables/latest`
       ),
     disconnectWearable: (subjectId: UUID, provider: string) =>
-      this.request<ApiResponse<any>>(
-        'POST',
-        `/api/v1/subjects/${subjectId}/wearables/disconnect`,
-        { params: { provider } }
-      ),
+      this.request<ApiResponse<any>>('POST', `/api/v1/subjects/${subjectId}/wearables/disconnect`, {
+        params: { provider }
+      }),
     create: (familyId: UUID, data: any, idempotencyKey?: string) =>
       this.request<CareSubjectResponse>('POST', `/api/v1/circles/${familyId}/subjects`, {
         body: data,
@@ -301,7 +304,10 @@ export class DrGodlyApiClient {
         idempotencyKey
       }),
     listBySubject: (subjectId: UUID) =>
-      this.request<ApiResponse<any[]>>('GET', `/api/v1/subjects/${subjectId}/medications/adherence`),
+      this.request<ApiResponse<any[]>>(
+        'GET',
+        `/api/v1/subjects/${subjectId}/medications/adherence`
+      ),
     recordAdherence: (
       subjectId: UUID,
       payload: {
@@ -313,10 +319,14 @@ export class DrGodlyApiClient {
       },
       idempotencyKey?: string
     ) =>
-      this.request<ApiResponse<any>>('POST', `/api/v1/subjects/${subjectId}/medications/adherence`, {
-        body: { ...payload, ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}) },
-        idempotencyKey
-      }),
+      this.request<ApiResponse<any>>(
+        'POST',
+        `/api/v1/subjects/${subjectId}/medications/adherence`,
+        {
+          body: { ...payload, ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}) },
+          idempotencyKey
+        }
+      ),
     getFhirMedicationRequests: (subjectId: UUID) =>
       this.request<any>('GET', '/api/v1/fhir/MedicationRequest', {
         params: { patient: subjectId }
@@ -341,9 +351,13 @@ export class DrGodlyApiClient {
         action?: 'create' | 'update' | 'delete';
       }
     ) =>
-      this.request<ApiResponse<any>>('POST', `/api/v1/subjects/${subjectId}/medications/definition`, {
-        body: payload
-      })
+      this.request<ApiResponse<any>>(
+        'POST',
+        `/api/v1/subjects/${subjectId}/medications/definition`,
+        {
+          body: payload
+        }
+      )
   };
 
   public readonly checkins = {
@@ -420,21 +434,17 @@ export class DrGodlyApiClient {
       if (params.category) cleanParams.category = params.category;
       if (params.cursor) cleanParams.cursor = params.cursor;
       if (params.limit) cleanParams.limit = String(params.limit);
-      return this.request<ApiResponse<{ items: any[]; next_cursor: string | null; has_more: boolean }>>(
-        'GET',
-        '/api/v1/timeline',
-        { params: cleanParams }
-      );
+      return this.request<
+        ApiResponse<{ items: any[]; next_cursor: string | null; has_more: boolean }>
+      >('GET', '/api/v1/timeline', { params: cleanParams });
     }
   };
 
   public readonly search = {
     query: (q: string, familyId?: UUID) =>
-      this.request<ApiResponse<{ query: string; authorized_subject_count?: number; results: any[] }>>(
-        'GET',
-        '/api/v1/search',
-        { params: familyId ? { q, family_id: familyId } : { q } }
-      )
+      this.request<
+        ApiResponse<{ query: string; authorized_subject_count?: number; results: any[] }>
+      >('GET', '/api/v1/search', { params: familyId ? { q, family_id: familyId } : { q } })
   };
 
   public readonly notifications = {
@@ -686,11 +696,9 @@ export class DrGodlyApiClient {
       category?: string;
       actor_id?: string;
     }) =>
-      this.request<ApiResponse<{ validated: boolean; document_token: string; sanitized_filename: string }>>(
-        'POST',
-        '/api/v1/documents/validate-upload',
-        { body: payload }
-      ),
+      this.request<
+        ApiResponse<{ validated: boolean; document_token: string; sanitized_filename: string }>
+      >('POST', '/api/v1/documents/validate-upload', { body: payload }),
 
     createReference: (payload: {
       subject_id: string;
@@ -724,10 +732,7 @@ export class DrGodlyApiClient {
     extractCandidates: (docId: string) =>
       this.request<ApiResponse<any>>('POST', `/api/v1/documents/references/${docId}/extract`),
 
-    approveCandidates: (
-      docId: string,
-      payload: { approved_markers: string[]; actor_id: string }
-    ) =>
+    approveCandidates: (docId: string, payload: { approved_markers: string[]; actor_id: string }) =>
       this.request<ApiResponse<any>>(
         'POST',
         `/api/v1/documents/references/${docId}/approve-candidates`,
@@ -743,7 +748,8 @@ export class DrGodlyApiClient {
       summary_text: string;
       selected_sections?: string[];
       actor_id?: string;
-    }) => this.request<ApiResponse<any>>('POST', '/api/v1/documents/share-summary', { body: payload })
+    }) =>
+      this.request<ApiResponse<any>>('POST', '/api/v1/documents/share-summary', { body: payload })
   };
 
   // Clinical Multi-Agent AI Endpoints (bezs-agent + Sarvam AI)
@@ -758,20 +764,29 @@ export class DrGodlyApiClient {
       subjectId?: string;
       conversationId?: string;
       careContext?: string;
-    }) => this.request<ApiResponse<any>>('POST', '/api/v1/ai/ask', { body: payload }),
+    }) =>
+      this.request<ApiResponse<any>>('POST', '/api/v1/ai/ask', {
+        body: payload,
+        timeoutMs: 45000
+      }),
 
-    stt: (payload: {
-      audio_base64: string;
-      mime_type?: string;
-      language_code?: string;
-    }) => this.request<ApiResponse<{ transcript: string; language_code?: string }>>('POST', '/api/v1/ai/stt', { body: payload }),
+    stt: (payload: { audio_base64: string; mime_type?: string; language_code?: string }) =>
+      this.request<ApiResponse<{ transcript: string; language_code?: string }>>(
+        'POST',
+        '/api/v1/ai/stt',
+        { body: payload, timeoutMs: 45000 }
+      ),
 
     generateAppointmentPrep: (payload: {
       subject_id?: string;
       patient_name: string;
       current_bp: string;
       city?: string;
-    }) => this.request<ApiResponse<any>>('POST', '/api/v1/ai/appointment-prep', { body: payload }),
+    }) =>
+      this.request<ApiResponse<any>>('POST', '/api/v1/ai/appointment-prep', {
+        body: payload,
+        timeoutMs: 45000
+      }),
 
     executeAction: (payload: {
       action_type: string;

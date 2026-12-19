@@ -24,9 +24,9 @@ export default function FamilyCommunicationRoute() {
 
   const coordinatorName = context?.coordinatorName || 'Coordinator';
   const primaryParent =
-    context?.familyMembers[0]?.name || (isDemoAccount ? context?.primaryParentName || 'Dad' : 'your parent');
-  const activeParentId =
-    context?.currentPersonId || context?.familyMembers[0]?.id || 'dad';
+    context?.familyMembers[0]?.name ||
+    (isDemoAccount ? context?.primaryParentName || 'Dad' : 'your parent');
+  const activeParentId = context?.currentPersonId || context?.familyMembers[0]?.id || 'dad';
 
   const [chatInput, setChatInput] = useState('');
   const [recipientRole, setRecipientRole] = useState<'family' | 'parent' | 'caregiver'>('family');
@@ -89,20 +89,27 @@ export default function FamilyCommunicationRoute() {
       apiClient.conversations
         .listMessages(famId)
         .then((res) => {
-          if (!active || !Array.isArray(res?.data?.messages) || res.data.messages.length === 0) return;
+          if (!active || !Array.isArray(res?.data?.messages) || res.data.messages.length === 0)
+            return;
           setMessages(
             res.data.messages.map((m: any) => ({
               sender: String(m.sender_name || 'Coordinator'),
               role: String(m.sender_role || 'Care Circle'),
-              avatarColor:
-                String(m.sender_role || '').toLowerCase().includes('caregiver')
-                  ? '#34c759'
-                  : String(m.sender_role || '').toLowerCase().includes('copilot')
-                    ? '#af52de'
-                    : '#007aff',
+              avatarColor: String(m.sender_role || '')
+                .toLowerCase()
+                .includes('caregiver')
+                ? '#34c759'
+                : String(m.sender_role || '')
+                      .toLowerCase()
+                      .includes('copilot')
+                  ? '#af52de'
+                  : '#007aff',
               message: String(m.body || ''),
               time: m.created_at
-                ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                ? new Date(m.created_at).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })
                 : 'Recent'
             }))
           );

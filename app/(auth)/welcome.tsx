@@ -25,7 +25,8 @@ export default function WelcomeRoute() {
           await context.completeOnboarding(config);
           context.setCurrentScreen('health_dashboard');
           context.showToast('Onboarding complete! Family circle active.');
-          const roleParam = params.role === 'parent' || params.role === 'coordinator' ? params.role : null;
+          const roleParam =
+            params.role === 'parent' || params.role === 'coordinator' ? params.role : null;
           const destinationRole = roleParam || user?.role || 'coordinator';
           router.replace(destinationRole === 'parent' ? '/(parent)' : '/(coordinator)');
         }}

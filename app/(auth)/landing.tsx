@@ -1,12 +1,5 @@
 import { useState } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  Image,
-  useWindowDimensions
-} from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Image, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { KinGuardianLogo } from '../../src/components/KinGuardianLogo';
 import { navigateToApp } from '../../src/utils/domainConfig';
@@ -45,7 +38,9 @@ export default function LandingScreen() {
   const isMobile = width < 768;
   const isTablet = width >= 768 && width < 1024;
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [activeTab, setActiveTab] = useState<'telemetry' | 'whatsapp' | 'sos' | 'doctor'>('telemetry');
+  const [activeTab, setActiveTab] = useState<'telemetry' | 'whatsapp' | 'sos' | 'doctor'>(
+    'telemetry'
+  );
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const openSampleSummaryPdf = () => {
@@ -299,9 +294,8 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
         <View
           style={{
             width: '100%',
-            maxWidth: 1560,
             alignSelf: 'center',
-            paddingHorizontal: isMobile ? 16 : 36,
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56,
             paddingVertical: isMobile ? 12 : 16,
             flexDirection: 'row',
             alignItems: 'center',
@@ -561,28 +555,36 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             style={{
               position: 'absolute',
               top: -80,
-              left: '50%',
-              transform: [{ translateX: -450 }],
-              width: 900,
-              height: 500,
-              opacity: isDark ? 0.2 : 0.08,
+              left: 0,
+              right: 0,
+              width: '100%',
+              height: 520,
+              alignItems: 'center',
+              opacity: isDark ? 0.24 : 0.1,
               pointerEvents: 'none'
             }}
           >
-            <Svg width="900" height="500" viewBox="0 0 900 500">
+            <Svg width="100%" height="520" viewBox="0 0 1200 520" preserveAspectRatio="none">
               <Defs>
                 <LinearGradient id="heroGradient" x1="0%" y1="0%" x2="100%" y2="100%">
                   <Stop offset="0%" stopColor="#007aff" stopOpacity="0.9" />
-                  <Stop offset="50%" stopColor="#38bdf8" stopOpacity="0.4" />
+                  <Stop offset="50%" stopColor="#38bdf8" stopOpacity="0.45" />
                   <Stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
                 </LinearGradient>
               </Defs>
-              <Circle cx="450" cy="200" r="320" fill="url(#heroGradient)" />
+              <Circle cx="600" cy="210" r="420" fill="url(#heroGradient)" />
             </Svg>
           </View>
 
           {/* Centered Hero Header */}
-          <View style={{ width: '100%', maxWidth: 1280, alignSelf: 'center', paddingHorizontal: isMobile ? 16 : 32, alignItems: 'center' }}>
+          <View
+            style={{
+              width: '100%',
+              alignSelf: 'center',
+              paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56,
+              alignItems: 'center'
+            }}
+          >
             {/* Pill Badge */}
             <View
               style={{
@@ -699,10 +701,48 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                 </Text>
               </TouchableOpacity>
             </View>
+
+            {/* Executive Trust Bar */}
+            <View
+              style={{
+                marginTop: 24,
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: isMobile ? 12 : 28
+              }}
+            >
+              {[
+                'HL7 FHIR R4 Aligned',
+                'AES-256 Encrypted Health Vault',
+                '5-Min WhatsApp Setup • Zero App for Parents'
+              ].map((item, idx) => (
+                <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <CheckCircle2 size={14} color="#16a34a" />
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: '700',
+                      color: colors.textSecondary
+                    }}
+                  >
+                    {item}
+                  </Text>
+                </View>
+              ))}
+            </View>
           </View>
 
           {/* 3. Interactive Product Showcase Mockup (Expansive Full-Width Console) */}
-          <View style={{ width: '100%', maxWidth: 1560, alignSelf: 'center', marginTop: isMobile ? 32 : 48, paddingHorizontal: isMobile ? 12 : 32 }}>
+          <View
+            style={{
+              width: '100%',
+              alignSelf: 'center',
+              marginTop: isMobile ? 32 : 48,
+              paddingHorizontal: isMobile ? 12 : isTablet ? 28 : 48
+            }}
+          >
             {/* Browser / Console Window Chrome */}
             <View
               style={{
@@ -734,10 +774,23 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               >
                 {/* Window Dots */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: '#ef4444' }} />
-                  <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: '#f59e0b' }} />
-                  <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: '#10b981' }} />
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, marginLeft: 8 }}>
+                  <View
+                    style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: '#ef4444' }}
+                  />
+                  <View
+                    style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: '#f59e0b' }}
+                  />
+                  <View
+                    style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: '#10b981' }}
+                  />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: colors.textMuted,
+                      marginLeft: 8
+                    }}
+                  >
                     kinguardian-telemetry-console.cloud
                   </Text>
                 </View>
@@ -762,14 +815,20 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       paddingHorizontal: 12,
                       paddingVertical: 6,
                       borderRadius: 6,
-                      backgroundColor: activeTab === 'telemetry' ? (isDark ? '#007aff' : '#ffffff') : 'transparent'
+                      backgroundColor:
+                        activeTab === 'telemetry' ? (isDark ? '#007aff' : '#ffffff') : 'transparent'
                     }}
                   >
                     <Text
                       style={{
                         fontSize: 12,
                         fontWeight: '700',
-                        color: activeTab === 'telemetry' ? (isDark ? '#ffffff' : '#007aff') : colors.textSecondary
+                        color:
+                          activeTab === 'telemetry'
+                            ? isDark
+                              ? '#ffffff'
+                              : '#007aff'
+                            : colors.textSecondary
                       }}
                     >
                       Wearable Telemetry
@@ -783,14 +842,20 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       paddingHorizontal: 12,
                       paddingVertical: 6,
                       borderRadius: 6,
-                      backgroundColor: activeTab === 'whatsapp' ? (isDark ? '#007aff' : '#ffffff') : 'transparent'
+                      backgroundColor:
+                        activeTab === 'whatsapp' ? (isDark ? '#007aff' : '#ffffff') : 'transparent'
                     }}
                   >
                     <Text
                       style={{
                         fontSize: 12,
                         fontWeight: '700',
-                        color: activeTab === 'whatsapp' ? (isDark ? '#ffffff' : '#007aff') : colors.textSecondary
+                        color:
+                          activeTab === 'whatsapp'
+                            ? isDark
+                              ? '#ffffff'
+                              : '#007aff'
+                            : colors.textSecondary
                       }}
                     >
                       WhatsApp Care Loop
@@ -804,14 +869,20 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       paddingHorizontal: 12,
                       paddingVertical: 6,
                       borderRadius: 6,
-                      backgroundColor: activeTab === 'sos' ? (isDark ? '#007aff' : '#ffffff') : 'transparent'
+                      backgroundColor:
+                        activeTab === 'sos' ? (isDark ? '#007aff' : '#ffffff') : 'transparent'
                     }}
                   >
                     <Text
                       style={{
                         fontSize: 12,
                         fontWeight: '700',
-                        color: activeTab === 'sos' ? (isDark ? '#ffffff' : '#007aff') : colors.textSecondary
+                        color:
+                          activeTab === 'sos'
+                            ? isDark
+                              ? '#ffffff'
+                              : '#007aff'
+                            : colors.textSecondary
                       }}
                     >
                       Emergency SOS Escrow
@@ -825,14 +896,20 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       paddingHorizontal: 12,
                       paddingVertical: 6,
                       borderRadius: 6,
-                      backgroundColor: activeTab === 'doctor' ? (isDark ? '#007aff' : '#ffffff') : 'transparent'
+                      backgroundColor:
+                        activeTab === 'doctor' ? (isDark ? '#007aff' : '#ffffff') : 'transparent'
                     }}
                   >
                     <Text
                       style={{
                         fontSize: 12,
                         fontWeight: '700',
-                        color: activeTab === 'doctor' ? (isDark ? '#ffffff' : '#007aff') : colors.textSecondary
+                        color:
+                          activeTab === 'doctor'
+                            ? isDark
+                              ? '#ffffff'
+                              : '#007aff'
+                            : colors.textSecondary
                       }}
                     >
                       Doctor PDF Export
@@ -869,7 +946,9 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                             justifyContent: 'center'
                           }}
                         >
-                          <Text style={{ fontSize: 16, fontWeight: '900', color: '#ffffff' }}>RK</Text>
+                          <Text style={{ fontSize: 16, fontWeight: '900', color: '#ffffff' }}>
+                            RK
+                          </Text>
                         </View>
                         <View>
                           <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>
@@ -901,7 +980,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                     </View>
 
                     {/* 4 Live Vitals Cards: Steps, BP, Sleep, HR */}
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: isMobile ? 10 : 14, marginTop: 16 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        flexWrap: 'wrap',
+                        gap: isMobile ? 10 : 14,
+                        marginTop: 16
+                      }}
+                    >
                       {/* 1. Steps Card */}
                       <View
                         style={{
@@ -914,13 +1000,39 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                           borderColor: colors.borderSubtle
                         }}
                       >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: colors.textMuted, textTransform: 'uppercase' }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '800',
+                            color: colors.textMuted,
+                            textTransform: 'uppercase'
+                          }}
+                        >
                           Daily Steps
                         </Text>
-                        <Text style={{ fontSize: isMobile ? 22 : 28, fontWeight: '900', color: colors.text, marginTop: 4 }}>
-                          6,420 <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textMuted }}>Steps</Text>
+                        <Text
+                          style={{
+                            fontSize: isMobile ? 22 : 28,
+                            fontWeight: '900',
+                            color: colors.text,
+                            marginTop: 4
+                          }}
+                        >
+                          6,420{' '}
+                          <Text
+                            style={{ fontSize: 12, fontWeight: '600', color: colors.textMuted }}
+                          >
+                            Steps
+                          </Text>
                         </Text>
-                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#16a34a', marginTop: 4 }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: '#16a34a',
+                            marginTop: 4
+                          }}
+                        >
                           2.4 km • 80% of Daily Goal
                         </Text>
                       </View>
@@ -937,13 +1049,39 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                           borderColor: colors.borderSubtle
                         }}
                       >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: colors.textMuted, textTransform: 'uppercase' }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '800',
+                            color: colors.textMuted,
+                            textTransform: 'uppercase'
+                          }}
+                        >
                           Blood Pressure
                         </Text>
-                        <Text style={{ fontSize: isMobile ? 22 : 28, fontWeight: '900', color: colors.text, marginTop: 4 }}>
-                          122/80 <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textMuted }}>mmHg</Text>
+                        <Text
+                          style={{
+                            fontSize: isMobile ? 22 : 28,
+                            fontWeight: '900',
+                            color: colors.text,
+                            marginTop: 4
+                          }}
+                        >
+                          122/80{' '}
+                          <Text
+                            style={{ fontSize: 12, fontWeight: '600', color: colors.textMuted }}
+                          >
+                            mmHg
+                          </Text>
                         </Text>
-                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#16a34a', marginTop: 4 }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: '#16a34a',
+                            marginTop: 4
+                          }}
+                        >
                           Optimal Range (Omron Evolv)
                         </Text>
                       </View>
@@ -960,11 +1098,28 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                           borderColor: colors.borderSubtle
                         }}
                       >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: colors.textMuted, textTransform: 'uppercase' }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '800',
+                            color: colors.textMuted,
+                            textTransform: 'uppercase'
+                          }}
+                        >
                           Sleep
                         </Text>
-                        <Text style={{ fontSize: isMobile ? 22 : 28, fontWeight: '900', color: colors.text, marginTop: 4 }}>
-                          7h 24m <Text style={{ fontSize: 12, fontWeight: '700', color: '#16a34a' }}>(92%)</Text>
+                        <Text
+                          style={{
+                            fontSize: isMobile ? 22 : 28,
+                            fontWeight: '900',
+                            color: colors.text,
+                            marginTop: 4
+                          }}
+                        >
+                          7h 24m{' '}
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#16a34a' }}>
+                            (92%)
+                          </Text>
                         </Text>
                         <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 4 }}>
                           Deep: 1h 45m • REM: 1h 50m
@@ -983,11 +1138,30 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                           borderColor: colors.borderSubtle
                         }}
                       >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: colors.textMuted, textTransform: 'uppercase' }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '800',
+                            color: colors.textMuted,
+                            textTransform: 'uppercase'
+                          }}
+                        >
                           Heart Rate (HR)
                         </Text>
-                        <Text style={{ fontSize: isMobile ? 22 : 28, fontWeight: '900', color: colors.text, marginTop: 4 }}>
-                          72 <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textMuted }}>BPM</Text>
+                        <Text
+                          style={{
+                            fontSize: isMobile ? 22 : 28,
+                            fontWeight: '900',
+                            color: colors.text,
+                            marginTop: 4
+                          }}
+                        >
+                          72{' '}
+                          <Text
+                            style={{ fontSize: 12, fontWeight: '600', color: colors.textMuted }}
+                          >
+                            BPM
+                          </Text>
                         </Text>
                         <View style={{ height: 18, marginTop: 6, justifyContent: 'center' }}>
                           <Svg width="100%" height="18" viewBox="0 0 140 18">
@@ -1001,7 +1175,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                             />
                           </Svg>
                         </View>
-                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#007aff', marginTop: 4 }}>
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: '700',
+                            color: '#007aff',
+                            marginTop: 4
+                          }}
+                        >
                           Sinus Rhythm (Resting 64 BPM)
                         </Text>
                       </View>
@@ -1011,9 +1192,24 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
 
                 {activeTab === 'whatsapp' && (
                   <View style={{ gap: 14 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}
+                    >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#25D366', alignItems: 'center', justifyContent: 'center' }}>
+                        <View
+                          style={{
+                            width: 34,
+                            height: 34,
+                            borderRadius: 10,
+                            backgroundColor: '#25D366',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}
+                        >
                           <MessageCircle size={18} color="#ffffff" />
                         </View>
                         <View>
@@ -1021,31 +1217,75 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                             WhatsApp Family Group: "Sharma Family Care Loop"
                           </Text>
                           <Text style={{ fontSize: 11.5, color: colors.textSecondary }}>
-                            Priya (Seattle) • Rohan (London) • Papa (Delhi) • KinGuardian Verified Bot
+                            Priya (Seattle) • Rohan (London) • Papa (Delhi) • KinGuardian Verified
+                            Bot
                           </Text>
                         </View>
                       </View>
-                      <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#dcfce7' }}>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#16a34a' }}>VERIFIED CARE BOT</Text>
+                      <View
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 6,
+                          backgroundColor: '#dcfce7'
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#16a34a' }}>
+                          VERIFIED CARE BOT
+                        </Text>
                       </View>
                     </View>
 
                     {/* Chat Bubble 1: Morning Digest */}
-                    <View style={{ padding: 16, borderRadius: 14, backgroundColor: isDark ? '#14251e' : '#f0fdf4', borderWidth: 1, borderColor: isDark ? '#166534' : '#bbf7d0', maxWidth: 640 }}>
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#16a34a', marginBottom: 4 }}>
+                    <View
+                      style={{
+                        padding: 16,
+                        borderRadius: 14,
+                        backgroundColor: isDark ? '#14251e' : '#f0fdf4',
+                        borderWidth: 1,
+                        borderColor: isDark ? '#166534' : '#bbf7d0',
+                        maxWidth: 640
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '800',
+                          color: '#16a34a',
+                          marginBottom: 4
+                        }}
+                      >
                         KinGuardian Bot • 07:30 AM IST
                       </Text>
                       <Text style={{ fontSize: 13.5, color: colors.text, lineHeight: 22 }}>
-                        🌅 <Text style={{ fontWeight: '800' }}>Morning Health Digest:</Text>{'\n'}
-                        • Papa woke up at 6:40 AM after 7h 24m restful sleep.{'\n'}
-                        • Morning BP checked via Omron: <Text style={{ fontWeight: '800', color: '#16a34a' }}>122/80 mmHg (Optimal)</Text>.{'\n'}
-                        • Morning walk: 2,420 steps in garden. Resting HR: 68 BPM.
+                        🌅 <Text style={{ fontWeight: '800' }}>Morning Health Digest:</Text>
+                        {'\n'}• Papa woke up at 6:40 AM after 7h 24m restful sleep.{'\n'}• Morning
+                        BP checked via Omron:{' '}
+                        <Text style={{ fontWeight: '800', color: '#16a34a' }}>
+                          122/80 mmHg (Optimal)
+                        </Text>
+                        .{'\n'}• Morning walk: 2,420 steps in garden. Resting HR: 68 BPM.
                       </Text>
                     </View>
 
                     {/* Chat Bubble 2: Medicine Confirmation */}
-                    <View style={{ padding: 14, borderRadius: 14, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', alignSelf: 'flex-start', maxWidth: 480 }}>
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textMuted, marginBottom: 2 }}>
+                    <View
+                      style={{
+                        padding: 14,
+                        borderRadius: 14,
+                        backgroundColor: isDark ? '#1e293b' : '#f1f5f9',
+                        alignSelf: 'flex-start',
+                        maxWidth: 480
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          color: colors.textMuted,
+                          marginBottom: 2
+                        }}
+                      >
                         Father • 08:15 AM IST
                       </Text>
                       <Text style={{ fontSize: 13.5, color: colors.text }}>
@@ -1057,9 +1297,31 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
 
                 {activeTab === 'sos' && (
                   <View style={{ gap: 16 }}>
-                    <View style={{ padding: 18, borderRadius: 14, backgroundColor: isDark ? '#2e1215' : '#fef2f2', borderWidth: 1, borderColor: '#fecaca', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                    <View
+                      style={{
+                        padding: 18,
+                        borderRadius: 14,
+                        backgroundColor: isDark ? '#2e1215' : '#fef2f2',
+                        borderWidth: 1,
+                        borderColor: '#fecaca',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 12
+                      }}
+                    >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                        <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: '#dc2626', alignItems: 'center', justifyContent: 'center' }}>
+                        <View
+                          style={{
+                            width: 44,
+                            height: 44,
+                            borderRadius: 12,
+                            backgroundColor: '#dc2626',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}
+                        >
                           <Zap size={22} color="#ffffff" />
                         </View>
                         <View>
@@ -1067,44 +1329,132 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                             Automated Emergency Escalation Protocol (Standby)
                           </Text>
                           <Text style={{ fontSize: 12, color: colors.textSecondary }}>
-                            Multi-channel escalation: Overseas Family + Local Indian Contacts + Nearest Private Ambulance
+                            Multi-channel escalation: Overseas Family + Local Indian Contacts +
+                            Nearest Private Ambulance
                           </Text>
                         </View>
                       </View>
-                      <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: '#dc2626' }}>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#ffffff' }}>24/7 ACTIVE ESCROW</Text>
+                      <View
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 6,
+                          backgroundColor: '#dc2626'
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#ffffff' }}>
+                          24/7 ACTIVE ESCROW
+                        </Text>
                       </View>
                     </View>
 
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
-                      <View style={{ flex: 1, minWidth: 240, padding: 14, borderRadius: 12, backgroundColor: colors.cardSecondary, borderWidth: 1, borderColor: colors.borderSubtle }}>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#dc2626', textTransform: 'uppercase' }}>
+                      <View
+                        style={{
+                          flex: 1,
+                          minWidth: 240,
+                          padding: 14,
+                          borderRadius: 12,
+                          backgroundColor: colors.cardSecondary,
+                          borderWidth: 1,
+                          borderColor: colors.borderSubtle
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '800',
+                            color: '#dc2626',
+                            textTransform: 'uppercase'
+                          }}
+                        >
                           Tier 1: Overseas IVR Call
                         </Text>
-                        <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.text, marginTop: 4 }}>
+                        <Text
+                          style={{
+                            fontSize: 13.5,
+                            fontWeight: '700',
+                            color: colors.text,
+                            marginTop: 4
+                          }}
+                        >
                           Direct phone call to Priya (Seattle, +1-206) & Rohan (London)
                         </Text>
-                        <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>Trigger time: Instant (&lt; 15 seconds)</Text>
+                        <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
+                          Trigger time: Instant (&lt; 15 seconds)
+                        </Text>
                       </View>
 
-                      <View style={{ flex: 1, minWidth: 240, padding: 14, borderRadius: 12, backgroundColor: colors.cardSecondary, borderWidth: 1, borderColor: colors.borderSubtle }}>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#007aff', textTransform: 'uppercase' }}>
+                      <View
+                        style={{
+                          flex: 1,
+                          minWidth: 240,
+                          padding: 14,
+                          borderRadius: 12,
+                          backgroundColor: colors.cardSecondary,
+                          borderWidth: 1,
+                          borderColor: colors.borderSubtle
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '800',
+                            color: '#007aff',
+                            textTransform: 'uppercase'
+                          }}
+                        >
                           Tier 2: Local India Emergency Contact
                         </Text>
-                        <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.text, marginTop: 4 }}>
+                        <Text
+                          style={{
+                            fontSize: 13.5,
+                            fontWeight: '700',
+                            color: colors.text,
+                            marginTop: 4
+                          }}
+                        >
                           Suresh K. (Brother in Chennai, 5 km away)
                         </Text>
-                        <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>Simultaneous SMS & automated call</Text>
+                        <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
+                          Simultaneous SMS & automated call
+                        </Text>
                       </View>
 
-                      <View style={{ flex: 1, minWidth: 240, padding: 14, borderRadius: 12, backgroundColor: colors.cardSecondary, borderWidth: 1, borderColor: colors.borderSubtle }}>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#16a34a', textTransform: 'uppercase' }}>
+                      <View
+                        style={{
+                          flex: 1,
+                          minWidth: 240,
+                          padding: 14,
+                          borderRadius: 12,
+                          backgroundColor: colors.cardSecondary,
+                          borderWidth: 1,
+                          borderColor: colors.borderSubtle
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '800',
+                            color: '#16a34a',
+                            textTransform: 'uppercase'
+                          }}
+                        >
                           Tier 3: Ambulance Dispatch
                         </Text>
-                        <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.text, marginTop: 4 }}>
+                        <Text
+                          style={{
+                            fontSize: 13.5,
+                            fontWeight: '700',
+                            color: colors.text,
+                            marginTop: 4
+                          }}
+                        >
                           Apollo Hospitals Emergency (Greams Rd, 3.8 km)
                         </Text>
-                        <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>GPS dispatched directly to residence</Text>
+                        <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
+                          GPS dispatched directly to residence
+                        </Text>
                       </View>
                     </View>
                   </View>
@@ -1112,9 +1462,26 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
 
                 {activeTab === 'doctor' && (
                   <View style={{ gap: 14 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 10
+                      }}
+                    >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: '#9333ea', alignItems: 'center', justifyContent: 'center' }}>
+                        <View
+                          style={{
+                            width: 36,
+                            height: 36,
+                            borderRadius: 10,
+                            backgroundColor: '#9333ea',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}
+                        >
                           <FileText size={18} color="#ffffff" />
                         </View>
                         <View>
@@ -1129,28 +1496,89 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       <TouchableOpacity
                         onPress={openSampleSummaryPdf}
                         activeOpacity={0.8}
-                        style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8, backgroundColor: '#007aff' }}
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingVertical: 6,
+                          borderRadius: 8,
+                          backgroundColor: '#007aff'
+                        }}
                       >
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#ffffff' }}>Download Sample PDF</Text>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#ffffff' }}>
+                          Download Sample PDF
+                        </Text>
                       </TouchableOpacity>
                     </View>
 
-                    <View style={{ padding: 16, borderRadius: 14, backgroundColor: colors.cardSecondary, borderWidth: 1, borderColor: colors.borderSubtle }}>
+                    <View
+                      style={{
+                        padding: 16,
+                        borderRadius: 14,
+                        backgroundColor: colors.cardSecondary,
+                        borderWidth: 1,
+                        borderColor: colors.borderSubtle
+                      }}
+                    >
                       <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.text }}>
                         Included in 30-Day Clinical Summary:
                       </Text>
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}>
-                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: isDark ? '#1e293b' : '#ffffff', borderWidth: 1, borderColor: colors.border }}>
-                          <Text style={{ fontSize: 11, color: colors.text }}>✓ 30-Day Mean Arterial Pressure (MAP)</Text>
+                      <View
+                        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}
+                      >
+                        <View
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 4,
+                            borderRadius: 6,
+                            backgroundColor: isDark ? '#1e293b' : '#ffffff',
+                            borderWidth: 1,
+                            borderColor: colors.border
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, color: colors.text }}>
+                            ✓ 30-Day Mean Arterial Pressure (MAP)
+                          </Text>
                         </View>
-                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: isDark ? '#1e293b' : '#ffffff', borderWidth: 1, borderColor: colors.border }}>
-                          <Text style={{ fontSize: 11, color: colors.text }}>✓ Nocturnal Blood Pressure Dips</Text>
+                        <View
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 4,
+                            borderRadius: 6,
+                            backgroundColor: isDark ? '#1e293b' : '#ffffff',
+                            borderWidth: 1,
+                            borderColor: colors.border
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, color: colors.text }}>
+                            ✓ Nocturnal Blood Pressure Dips
+                          </Text>
                         </View>
-                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: isDark ? '#1e293b' : '#ffffff', borderWidth: 1, borderColor: colors.border }}>
-                          <Text style={{ fontSize: 11, color: colors.text }}>✓ Resting Heart Rate Trend Curves</Text>
+                        <View
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 4,
+                            borderRadius: 6,
+                            backgroundColor: isDark ? '#1e293b' : '#ffffff',
+                            borderWidth: 1,
+                            borderColor: colors.border
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, color: colors.text }}>
+                            ✓ Resting Heart Rate Trend Curves
+                          </Text>
                         </View>
-                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: isDark ? '#1e293b' : '#ffffff', borderWidth: 1, borderColor: colors.border }}>
-                          <Text style={{ fontSize: 11, color: colors.text }}>✓ 98.4% Medication Adherence Rate</Text>
+                        <View
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 4,
+                            borderRadius: 6,
+                            backgroundColor: isDark ? '#1e293b' : '#ffffff',
+                            borderWidth: 1,
+                            borderColor: colors.border
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, color: colors.text }}>
+                            ✓ 98.4% Medication Adherence Rate
+                          </Text>
                         </View>
                       </View>
                     </View>
@@ -1169,10 +1597,12 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             borderBottomWidth: 1,
             borderBottomColor: colors.borderSubtle,
             paddingVertical: isMobile ? 24 : 32,
-            paddingHorizontal: isMobile ? 16 : 36
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1560, alignSelf: 'center', alignItems: 'center' }}>
+          <View
+            style={{ width: '100%', alignSelf: 'center', alignItems: 'center' }}
+          >
             <Text
               style={{
                 fontSize: 11,
@@ -1220,10 +1650,10 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             borderBottomWidth: 1,
             borderBottomColor: colors.borderSubtle,
             paddingVertical: isMobile ? 28 : 36,
-            paddingHorizontal: isMobile ? 16 : 36
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1560, alignSelf: 'center' }}>
+          <View style={{ width: '100%', alignSelf: 'center' }}>
             <View
               style={{
                 flexDirection: 'row',
@@ -1267,7 +1697,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       <Text style={{ fontSize: 28, fontWeight: '900', color: colors.text }}>
                         {st.value}
                       </Text>
-                      <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.text, marginTop: 1 }}>
+                      <Text
+                        style={{
+                          fontSize: 13.5,
+                          fontWeight: '700',
+                          color: colors.text,
+                          marginTop: 1
+                        }}
+                      >
                         {st.label}
                       </Text>
                       <Text style={{ fontSize: 11.5, color: colors.textMuted, marginTop: 1 }}>
@@ -1287,10 +1724,10 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             width: '100%',
             backgroundColor: isDark ? '#080c14' : '#ffffff',
             paddingVertical: isMobile ? 48 : 72,
-            paddingHorizontal: isMobile ? 16 : 36
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1560, alignSelf: 'center' }}>
+          <View style={{ width: '100%', alignSelf: 'center' }}>
             <View style={{ alignItems: 'center', marginBottom: isMobile ? 32 : 48 }}>
               <View
                 style={{
@@ -1400,10 +1837,24 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       </View>
                     </View>
 
-                    <Text style={{ fontSize: 21, fontWeight: '900', color: colors.text, letterSpacing: -0.4 }}>
+                    <Text
+                      style={{
+                        fontSize: 21,
+                        fontWeight: '900',
+                        color: colors.text,
+                        letterSpacing: -0.4
+                      }}
+                    >
                       {feat.title}
                     </Text>
-                    <Text style={{ fontSize: 14, color: colors.textSecondary, marginTop: 10, lineHeight: 22 }}>
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        color: colors.textSecondary,
+                        marginTop: 10,
+                        lineHeight: 22
+                      }}
+                    >
                       {feat.desc}
                     </Text>
 
@@ -1436,13 +1887,13 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             width: '100%',
             backgroundColor: isDark ? '#0b101d' : '#f8fafc',
             paddingVertical: isMobile ? 48 : 68,
-            paddingHorizontal: isMobile ? 16 : 36,
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56,
             borderTopWidth: 1,
             borderBottomWidth: 1,
             borderColor: colors.borderSubtle
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1560, alignSelf: 'center' }}>
+          <View style={{ width: '100%', alignSelf: 'center' }}>
             <View style={{ alignItems: 'center', marginBottom: isMobile ? 32 : 48 }}>
               <View
                 style={{
@@ -1478,8 +1929,17 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               >
                 Up and running in 3 effortless steps.
               </Text>
-              <Text style={{ fontSize: isMobile ? 15 : 17, color: colors.textSecondary, marginTop: 10, textAlign: 'center', maxWidth: 640 }}>
-                Designed specifically so your parents in India never have to install an app or remember passwords.
+              <Text
+                style={{
+                  fontSize: isMobile ? 15 : 17,
+                  color: colors.textSecondary,
+                  marginTop: 10,
+                  textAlign: 'center',
+                  maxWidth: 640
+                }}
+              >
+                Designed specifically so your parents in India never have to install an app or
+                remember passwords.
               </Text>
             </View>
 
@@ -1543,10 +2003,24 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       </View>
                     </View>
 
-                    <Text style={{ fontSize: 20, fontWeight: '900', color: colors.text, letterSpacing: -0.3 }}>
+                    <Text
+                      style={{
+                        fontSize: 20,
+                        fontWeight: '900',
+                        color: colors.text,
+                        letterSpacing: -0.3
+                      }}
+                    >
                       {st.title}
                     </Text>
-                    <Text style={{ fontSize: 14, color: colors.textSecondary, marginTop: 10, lineHeight: 23 }}>
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        color: colors.textSecondary,
+                        marginTop: 10,
+                        lineHeight: 23
+                      }}
+                    >
                       {st.desc}
                     </Text>
 
@@ -1579,10 +2053,10 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             width: '100%',
             backgroundColor: isDark ? '#080c14' : '#ffffff',
             paddingVertical: isMobile ? 48 : 76,
-            paddingHorizontal: isMobile ? 16 : 36
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1560, alignSelf: 'center' }}>
+          <View style={{ width: '100%', alignSelf: 'center' }}>
             <View style={{ alignItems: 'center', marginBottom: isMobile ? 32 : 44 }}>
               <Text
                 style={{
@@ -1607,7 +2081,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               >
                 Predictable protection for your parents.
               </Text>
-              <Text style={{ fontSize: isMobile ? 15 : 16.5, color: colors.textSecondary, marginTop: 8, textAlign: 'center' }}>
+              <Text
+                style={{
+                  fontSize: isMobile ? 15 : 16.5,
+                  color: colors.textSecondary,
+                  marginTop: 8,
+                  textAlign: 'center'
+                }}
+              >
                 Every plan includes a 14-day free trial. Cancel anytime with 1 click.
               </Text>
 
@@ -1706,9 +2187,8 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                     key={pIdx}
                     style={{
                       flex: 1,
-                      minWidth: isMobile ? '100%' : 300,
-                      maxWidth: isMobile ? '100%' : 420,
-                      padding: isMobile ? 22 : 30,
+                      minWidth: isMobile ? '100%' : 320,
+                      padding: isMobile ? 24 : 34,
                       borderRadius: 22,
                       backgroundColor: colors.card,
                       borderWidth: plan.popular ? 2 : 1,
@@ -1740,11 +2220,25 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                     <Text style={{ fontSize: 22, fontWeight: '900', color: colors.text }}>
                       {plan.name}
                     </Text>
-                    <Text style={{ fontSize: 13, color: colors.textSecondary, marginTop: 6, minHeight: 38 }}>
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        color: colors.textSecondary,
+                        marginTop: 6,
+                        minHeight: 38
+                      }}
+                    >
                       {plan.tagline}
                     </Text>
 
-                    <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: 18, marginBottom: 20 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'baseline',
+                        marginTop: 18,
+                        marginBottom: 20
+                      }}
+                    >
                       <Text style={{ fontSize: 44, fontWeight: '900', color: colors.text }}>
                         {price}
                       </Text>
@@ -1759,7 +2253,11 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       style={{
                         paddingVertical: 13,
                         borderRadius: 10,
-                        backgroundColor: plan.popular ? '#007aff' : (isDark ? colors.cardSecondary : '#f1f5f9'),
+                        backgroundColor: plan.popular
+                          ? '#007aff'
+                          : isDark
+                            ? colors.cardSecondary
+                            : '#f1f5f9',
                         borderWidth: plan.popular ? 0 : 1,
                         borderColor: colors.border,
                         alignItems: 'center',
@@ -1778,11 +2276,21 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                     </TouchableOpacity>
 
                     <View style={{ gap: 10 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: colors.text, textTransform: 'uppercase' }}>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '800',
+                          color: colors.text,
+                          textTransform: 'uppercase'
+                        }}
+                      >
                         WHAT'S INCLUDED:
                       </Text>
                       {plan.features.map((feat, fIdx) => (
-                        <View key={fIdx} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <View
+                          key={fIdx}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                        >
                           <Check size={16} color="#16a34a" />
                           <Text style={{ fontSize: 13, color: colors.textSecondary }}>{feat}</Text>
                         </View>
@@ -1801,13 +2309,13 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             width: '100%',
             backgroundColor: isDark ? '#0b101d' : '#f8fafc',
             paddingVertical: isMobile ? 48 : 68,
-            paddingHorizontal: isMobile ? 16 : 36,
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56,
             borderTopWidth: 1,
             borderBottomWidth: 1,
             borderColor: colors.borderSubtle
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1560, alignSelf: 'center' }}>
+          <View style={{ width: '100%', alignSelf: 'center' }}>
             <View style={{ alignItems: 'center', marginBottom: isMobile ? 28 : 44 }}>
               <Text
                 style={{
@@ -1834,7 +2342,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               </Text>
             </View>
 
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: isMobile ? 16 : 24, justifyContent: 'space-between' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: isMobile ? 16 : 24,
+                justifyContent: 'space-between'
+              }}
+            >
               {reviews.map((rev, rIdx) => (
                 <View
                   key={rIdx}
@@ -1907,10 +2422,10 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             width: '100%',
             backgroundColor: isDark ? '#080c14' : '#ffffff',
             paddingVertical: isMobile ? 48 : 68,
-            paddingHorizontal: isMobile ? 16 : 36
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1080, alignSelf: 'center' }}>
+          <View style={{ width: '100%', alignSelf: 'center' }}>
             <View style={{ alignItems: 'center', marginBottom: isMobile ? 28 : 40 }}>
               <Text
                 style={{
@@ -2007,11 +2522,11 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
           style={{
             width: '100%',
             paddingVertical: isMobile ? 48 : 72,
-            paddingHorizontal: isMobile ? 16 : 36,
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56,
             backgroundColor: colors.background
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1200, alignSelf: 'center', gap: 28 }}>
+          <View style={{ width: '100%', alignSelf: 'center', gap: 28 }}>
             <View style={{ alignItems: 'center' }}>
               <Text
                 style={{
@@ -2067,7 +2582,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                   <Text style={{ fontSize: 18, fontWeight: '900', color: colors.text }}>
                     Dr. Kalyan Kalwa
                   </Text>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#007aff', textAlign: 'center' }}>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: '#007aff',
+                      textAlign: 'center'
+                    }}
+                  >
                     Founder • Physician & Pharmacist
                   </Text>
                 </View>
@@ -2076,7 +2598,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               <View style={{ flex: 1, gap: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Stethoscope size={16} color="#007aff" />
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#007aff', textTransform: 'uppercase' }}>
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      fontWeight: '800',
+                      color: '#007aff',
+                      textTransform: 'uppercase'
+                    }}
+                  >
                     The Phone Call Every Child Living Abroad Knows
                   </Text>
                 </View>
@@ -2148,10 +2677,24 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                   <Text style={{ fontSize: 18, fontWeight: '900', color: colors.text }}>
                     Pranjal Chirmade
                   </Text>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#007aff', textAlign: 'center' }}>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: '#007aff',
+                      textAlign: 'center'
+                    }}
+                  >
                     AI Software Engineer
                   </Text>
-                  <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#16a34a', textAlign: 'center' }}>
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: '600',
+                      color: '#16a34a',
+                      textAlign: 'center'
+                    }}
+                  >
                     Full-Stack Developer
                   </Text>
                 </View>
@@ -2161,7 +2704,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               <View style={{ flex: 1, gap: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Sparkles size={16} color="#007aff" />
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#007aff', textTransform: 'uppercase' }}>
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      fontWeight: '800',
+                      color: '#007aff',
+                      textTransform: 'uppercase'
+                    }}
+                  >
                     Engineering KinGuardian From the Ground Up
                   </Text>
                 </View>
@@ -2172,9 +2722,9 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                   answers complex health questions in plain English, any time of day.
                 </Text>
                 <Text style={{ fontSize: 14.5, color: colors.textSecondary, lineHeight: 23 }}>
-                  Building on a passion for AI and human-centered design, Pranjal ensures that
-                  every NRI family gets a calm, reliable window into their parents' daily
-                  well-being — so conversations go back to being about connection, not worry.
+                  Building on a passion for AI and human-centered design, Pranjal ensures that every
+                  NRI family gets a calm, reliable window into their parents' daily well-being — so
+                  conversations go back to being about connection, not worry.
                 </Text>
 
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 }}>
@@ -2207,7 +2757,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
         <View
           style={{
             width: '100%',
-            paddingHorizontal: isMobile ? 16 : 36,
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56,
             paddingVertical: isMobile ? 36 : 56,
             backgroundColor: colors.background
           }}
@@ -2215,65 +2765,90 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
           <View
             style={{
               width: '100%',
-              maxWidth: 1560,
               alignSelf: 'center',
-              borderRadius: isMobile ? 18 : 24,
-              backgroundColor: '#007aff',
-              paddingVertical: isMobile ? 36 : 64,
-              paddingHorizontal: isMobile ? 20 : 40,
+              borderRadius: isMobile ? 20 : 28,
+              backgroundColor: '#091326',
+              borderWidth: 1,
+              borderColor: 'rgba(0, 122, 255, 0.45)',
+              paddingVertical: isMobile ? 40 : 68,
+              paddingHorizontal: isMobile ? 20 : 48,
               alignItems: 'center',
               shadowColor: '#007aff',
               shadowOpacity: 0.35,
-              shadowRadius: 24
+              shadowRadius: 28
             }}
           >
-            <KinGuardianLogo size={48} borderRadius={14} style={{ marginBottom: 16 }} />
+            <KinGuardianLogo size={52} borderRadius={14} style={{ marginBottom: 18 }} />
             <Text
               style={{
-                fontSize: isMobile ? 26 : 36,
+                fontSize: isMobile ? 28 : 40,
                 fontWeight: '900',
                 color: '#ffffff',
                 textAlign: 'center',
-                letterSpacing: -0.8
+                letterSpacing: -1
               }}
             >
               Give your parents the proactive care they deserve.
             </Text>
             <Text
               style={{
-                fontSize: isMobile ? 14.5 : 16.5,
-                color: '#dbeafe',
-                marginTop: 12,
+                fontSize: isMobile ? 15 : 17,
+                color: '#cbd5e1',
+                marginTop: 14,
                 textAlign: 'center',
-                maxWidth: 620,
-                lineHeight: 25
+                maxWidth: 680,
+                lineHeight: 26
               }}
             >
-              Set up in 5 minutes with zero hardware lock-in. 100% WhatsApp-ready for your family
-              in India.
+              Set up in 5 minutes with zero hardware lock-in. 100% WhatsApp-ready for your family in
+              India.
             </Text>
-            <TouchableOpacity
-              onPress={() => navigateToApp(router, '/(auth)/sign-up')}
-              activeOpacity={0.9}
+            <View
               style={{
-                marginTop: 28,
-                backgroundColor: '#ffffff',
-                paddingVertical: 16,
-                paddingHorizontal: isMobile ? 24 : 38,
-                borderRadius: 12,
-                shadowColor: '#000',
-                shadowOpacity: 0.15,
-                shadowRadius: 10,
-                flexDirection: 'row',
+                marginTop: 30,
+                flexDirection: isMobile ? 'column' : 'row',
                 alignItems: 'center',
-                gap: 8
+                gap: 14
               }}
             >
-              <Text style={{ fontSize: 16, fontWeight: '800', color: '#007aff' }}>
-                Start 14-Day Free Trial
-              </Text>
-              <ArrowRight size={18} color="#007aff" />
-            </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => navigateToApp(router, '/(auth)/sign-up')}
+                activeOpacity={0.9}
+                style={{
+                  backgroundColor: '#007aff',
+                  paddingVertical: 16,
+                  paddingHorizontal: isMobile ? 24 : 38,
+                  borderRadius: 12,
+                  shadowColor: '#007aff',
+                  shadowOpacity: 0.4,
+                  shadowRadius: 14,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8
+                }}
+              >
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#ffffff' }}>
+                  Start 14-Day Free Trial
+                </Text>
+                <ArrowRight size={18} color="#ffffff" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => router.push('/(auth)/pricing')}
+                activeOpacity={0.85}
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.08)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.2)',
+                  paddingVertical: 16,
+                  paddingHorizontal: 28,
+                  borderRadius: 12
+                }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#ffffff' }}>
+                  Compare Family Plans
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
 
@@ -2284,12 +2859,12 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             backgroundColor: isDark ? '#050811' : '#f8fafc',
             paddingTop: isMobile ? 40 : 56,
             paddingBottom: 36,
-            paddingHorizontal: isMobile ? 16 : 36,
+            paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56,
             borderTopWidth: 1,
             borderTopColor: colors.border
           }}
         >
-          <View style={{ width: '100%', maxWidth: 1560, alignSelf: 'center' }}>
+          <View style={{ width: '100%', alignSelf: 'center' }}>
             <View
               style={{
                 flexDirection: 'row',
@@ -2304,7 +2879,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
               <View style={{ width: isMobile ? '100%' : '32%', minWidth: isMobile ? '100%' : 260 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                   <KinGuardianLogo size={36} borderRadius={10} />
-                  <Text style={{ fontSize: 20, fontWeight: '900', color: colors.text, letterSpacing: -0.5 }}>
+                  <Text
+                    style={{
+                      fontSize: 20,
+                      fontWeight: '900',
+                      color: colors.text,
+                      letterSpacing: -0.5
+                    }}
+                  >
                     KinGuardian
                   </Text>
                 </View>
@@ -2335,19 +2917,29 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                   Clinical Platform
                 </Text>
                 <TouchableOpacity onPress={() => router.push('/(auth)/features')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Telemetry Features</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Telemetry Features
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => router.push('/(auth)/devices')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Wearable Devices Store</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Wearable Devices Store
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => router.push('/(auth)/pricing')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Subscription Plans</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Subscription Plans
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => router.push('/(auth)/security')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Security & Privacy</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Security & Privacy
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => router.push('/(auth)/welcome')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Interactive Setup Tour</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Interactive Setup Tour
+                  </Text>
                 </TouchableOpacity>
               </View>
 
@@ -2364,13 +2956,19 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                   Company & Care
                 </Text>
                 <TouchableOpacity onPress={() => router.push('/(auth)/about')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>About Our Mission</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    About Our Mission
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => navigateToApp(router, '/(auth)/sign-up')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Start 14-Day Free Trial</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Start 14-Day Free Trial
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => navigateToApp(router, '/(auth)/sign-in')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Overseas Family Portal</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Overseas Family Portal
+                  </Text>
                 </TouchableOpacity>
               </View>
 
@@ -2387,10 +2985,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                   Compliance & Legal
                 </Text>
                 <TouchableOpacity onPress={() => router.push('/(auth)/privacy')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Privacy Policy</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Privacy Policy
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => router.push('/(auth)/terms')}>
-                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>Terms of Service</Text>
+                  <Text style={{ fontSize: 13.5, color: colors.textSecondary }}>
+                    Terms of Service
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>

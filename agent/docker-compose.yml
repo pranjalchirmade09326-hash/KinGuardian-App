@@ -27,7 +27,7 @@ services:
       MEDICAL_DOCUMENT_INDEX: 'peercove_documents'
       OPENSEARCH_SEARCH_PIPELINE: 'hybrid-rrf-pipeline'
     restart: unless-stopped
-    
+
   prometheus:
     image: prom/prometheus:latest
     container_name: mindspace-prometheus

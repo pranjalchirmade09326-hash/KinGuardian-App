@@ -34,17 +34,15 @@ export default function CaregiverProfileRoute() {
     status: string;
   } | null>(null);
 
-  if (!context) return null;
-
   const memberId = typeof id === 'string' ? id : 'priya';
-  const matchedContact = context.emergencyContacts.find(
+  const matchedContact = context?.emergencyContacts.find(
     (c) =>
       c.id === memberId ||
       c.name.toLowerCase().includes(memberId.toLowerCase()) ||
       (memberId === 'priya' && c.name.toLowerCase().includes('priya'))
   );
 
-  const member = context.familyMembers.find((m) => m.id === memberId) || {
+  const member = context?.familyMembers.find((m) => m.id === memberId) || {
     id: matchedContact?.id || 'priya',
     name: matchedContact?.name || 'Priya',
     relationship: matchedContact?.relationship || 'Family Caregiver',
@@ -57,6 +55,7 @@ export default function CaregiverProfileRoute() {
   const contactPhone = matchedContact?.phone || '+91 92707 56299';
 
   useEffect(() => {
+    if (!context) return;
     let active = true;
     const famId = context.activeFamilyId;
     const loadFallback = () => {
@@ -83,7 +82,9 @@ export default function CaregiverProfileRoute() {
           if (Array.isArray(res?.data) && res.data.length > 0) {
             setAssignedTasks(
               res.data.map((row: any) => {
-                const p = context.people.find((person) => person.backendSubjectId === row.subject_id);
+                const p = context.people.find(
+                  (person) => person.backendSubjectId === row.subject_id
+                );
                 return {
                   id: String(row.id),
                   title: String(row.title || 'Care Task'),
@@ -92,7 +93,10 @@ export default function CaregiverProfileRoute() {
                   parentLabel: p ? `${p.name} (${p.city || 'Chennai'})` : context.primaryParentName,
                   completedBy: row.completed_by ? String(row.completed_by) : undefined,
                   completedAt: row.completed_at
-                    ? new Date(row.completed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    ? new Date(row.completed_at).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      })
                     : undefined
                 };
               })
@@ -108,7 +112,9 @@ export default function CaregiverProfileRoute() {
     return () => {
       active = false;
     };
-  }, [context.activeFamilyId, context.careTasks, member.name]);
+  }, [context, member.name]);
+
+  if (!context) return null;
 
   const responsibilities = [
     'Doctor visits coordination & transport accompaniment',
@@ -287,7 +293,8 @@ export default function CaregiverProfileRoute() {
                     Scoped Task View: {openedTask.title}
                   </Text>
                   <Text className="text-[11px] font-semibold text-blue-800">
-                    Parent Context: {openedTask.parentLabel} · Due: {openedTask.due} · Status: {openedTask.status}
+                    Parent Context: {openedTask.parentLabel} · Due: {openedTask.due} · Status:{' '}
+                    {openedTask.status}
                   </Text>
                 </View>
               )}
@@ -307,7 +314,9 @@ export default function CaregiverProfileRoute() {
 
               <TouchableOpacity
                 onPress={() => {
-                  context.setAskAIQuery(`Ask ${member.name} about ${context.primaryParentName}'s medicines`);
+                  context.setAskAIQuery(
+                    `Ask ${member.name} about ${context.primaryParentName}'s medicines`
+                  );
                   context.setAskAIOpen(true);
                   router.push('/(coordinator)/ask');
                 }}

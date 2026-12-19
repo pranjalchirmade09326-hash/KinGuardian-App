@@ -119,8 +119,6 @@ export const CareView: React.FC<CareViewProps> = ({
     accessDenied?: boolean;
   } | null>(null);
 
-  if (!context) return null;
-
   const handleOpenTask = async (task: {
     id: string;
     title: string;
@@ -181,10 +179,12 @@ export const CareView: React.FC<CareViewProps> = ({
       )
     );
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id)) {
-      await apiClient.careTasks.complete(id, context.activeFamilyId || id, actorName).catch(() => {});
+      await apiClient.careTasks
+        .complete(id, context?.activeFamilyId || id, actorName)
+        .catch(() => {});
     }
     if (t) {
-      context.showToast(`Task "${t.title}" completed by ${actorName}.`);
+      context?.showToast(`Task "${t.title}" completed by ${actorName}.`);
     }
   };
 
@@ -197,6 +197,7 @@ export const CareView: React.FC<CareViewProps> = ({
     const dueLabel = newTaskDue.trim() || 'Today · 5:00 PM IST';
     const assigneeLabel = newTaskAssignee.trim() || 'Priya';
     try {
+      if (!context) return;
       await context.assignCareTask({
         id: `task-${Date.now()}`,
         personId: targetPerson?.id || newTaskPersonId,
@@ -236,11 +237,11 @@ export const CareView: React.FC<CareViewProps> = ({
 
   const handleReassignTask = (id: string) => {
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, assignee: 'Priya' } : t)));
-    context.showToast('Reassigned task to Priya.');
+    context?.showToast('Reassigned task to Priya.');
   };
 
   const handleMessageTask = (assignee: string) => {
-    context.showToast(`Message reminder dispatched to ${assignee}.`);
+    context?.showToast(`Message reminder dispatched to ${assignee}.`);
   };
 
   type CareMedRow = {
@@ -268,13 +269,17 @@ export const CareView: React.FC<CareViewProps> = ({
 
   const { user } = useAuth();
   const coordinatorTz =
-    user?.timezone ||
-    getTimezoneForLocation(user?.city || 'London', user?.country || 'UK');
+    user?.timezone || getTimezoneForLocation(user?.city || 'London', user?.country || 'UK');
 
-  const dadSubjectId = people.find((p) => p.id === 'dad' || p.relationship?.toLowerCase().includes('father'))?.backendSubjectId;
-  const momSubjectId = people.find((p) => p.id === 'mom' || p.relationship?.toLowerCase().includes('mother'))?.backendSubjectId;
+  const dadSubjectId = people.find(
+    (p) => p.id === 'dad' || p.relationship?.toLowerCase().includes('father')
+  )?.backendSubjectId;
+  const momSubjectId = people.find(
+    (p) => p.id === 'mom' || p.relationship?.toLowerCase().includes('mother')
+  )?.backendSubjectId;
 
   useEffect(() => {
+    if (!context) return;
     let active = true;
     const mapAdherenceStatus = (raw: unknown) =>
       raw === 'taken' ? 'Taken' : raw === 'due' || raw === 'missed' ? 'Due' : 'Upcoming';
@@ -290,7 +295,9 @@ export const CareView: React.FC<CareViewProps> = ({
           : [];
       const adherenceByName = new Map<string, any>();
       for (const row of adherenceRows) {
-        const key = String(row.medication_name || '').trim().toLowerCase();
+        const key = String(row.medication_name || '')
+          .trim()
+          .toLowerCase();
         if (key && !adherenceByName.has(key)) adherenceByName.set(key, row);
       }
 
@@ -464,7 +471,9 @@ export const CareView: React.FC<CareViewProps> = ({
     return () => {
       active = false;
     };
-  }, [dadSubjectId, momSubjectId, activeSegment, context.medications, context.appointments]);
+  }, [dadSubjectId, momSubjectId, activeSegment, context]);
+
+  if (!context) return null;
 
   const isAtorvastatinTaken =
     context.records
@@ -676,11 +685,14 @@ export const CareView: React.FC<CareViewProps> = ({
                     {selectedTaskDetail.title}
                   </Text>
                   <Text className="text-xs font-semibold text-neutral-600">
-                    Assignee: {selectedTaskDetail.assignee} · Due: {selectedTaskDetail.time} · Status: {selectedTaskDetail.status}
+                    Assignee: {selectedTaskDetail.assignee} · Due: {selectedTaskDetail.time} ·
+                    Status: {selectedTaskDetail.status}
                   </Text>
                   <Text className="text-xs font-bold text-blue-800">
                     Permitted Parent: {selectedTaskDetail.parentName}
-                    {selectedTaskDetail.parentRelationship ? ` (${selectedTaskDetail.parentRelationship})` : ''}
+                    {selectedTaskDetail.parentRelationship
+                      ? ` (${selectedTaskDetail.parentRelationship})`
+                      : ''}
                     {selectedTaskDetail.parentCity ? ` · ${selectedTaskDetail.parentCity}` : ''}
                   </Text>
                 </View>
@@ -688,73 +700,79 @@ export const CareView: React.FC<CareViewProps> = ({
             </View>
           )}
 
-          {['Needs attention', 'Overdue', 'Today', 'Upcoming', 'Waiting for someone', 'Completed'].map(
-            (sec) => {
-              const secTasks = tasks.filter((t) => t.section === sec);
-              if (secTasks.length === 0) return null;
-              return (
-                <View key={sec} className="space-y-2.5">
-                  <Text className="text-xs font-bold uppercase text-neutral-400 tracking-wider pl-1">
-                    {sec}
-                  </Text>
-                  <View className="space-y-3">
-                    {secTasks.map((task) => (
-                      <View
-                        key={task.id}
-                        className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4"
-                      >
-                        <View className="flex-row justify-between items-start">
-                          <TouchableOpacity
-                            onPress={() => handleOpenTask(task)}
-                            className="space-y-1 pr-2 flex-1"
-                          >
-                            <Text className="text-sm font-bold text-neutral-800 leading-snug">
-                              {task.title}
-                            </Text>
-                            <Text className="text-[10px] font-semibold text-neutral-400">
-                              {task.parentName ? `${task.parentName} · ` : ''}Assigned to {task.assignee} · {task.status}
-                              {task.status === 'completed' && task.completedBy
-                                ? ` · Completed by ${task.completedBy}${task.completedAt ? ` at ${task.completedAt}` : ''}`
-                                : ''}
-                            </Text>
-                          </TouchableOpacity>
-                          <View className="bg-neutral-50 px-2.5 py-0.5 rounded-full shrink-0 border border-neutral-100/50">
-                            <Text className="text-[9px] font-semibold text-neutral-500">
-                              {task.time}
-                            </Text>
-                          </View>
-                        </View>
-
-                        {/* Actions */}
-                        <View className="flex-row gap-2.5 pt-3 border-t border-neutral-100">
-                          {task.status !== 'completed' && (
-                            <TouchableOpacity
-                              onPress={() => handleCompleteTask(task.id)}
-                              className="flex-1 bg-[#34c759] py-2 rounded-xl items-center justify-center active:opacity-90"
-                            >
-                              <Text className="text-[10px] font-bold text-white">Complete</Text>
-                            </TouchableOpacity>
-                          )}
-                          <TouchableOpacity
-                            onPress={() => handleReassignTask(task.id)}
-                            className="flex-1 bg-neutral-100 py-2 rounded-xl items-center justify-center active:opacity-90"
-                          >
-                            <Text className="text-[10px] font-bold text-neutral-700">Reassign</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            onPress={() => handleMessageTask(task.assignee)}
-                            className="flex-1 bg-blue-50 py-2 rounded-xl items-center justify-center active:opacity-90"
-                          >
-                            <Text className="text-[10px] font-bold text-[#007aff]">Message</Text>
-                          </TouchableOpacity>
+          {[
+            'Needs attention',
+            'Overdue',
+            'Today',
+            'Upcoming',
+            'Waiting for someone',
+            'Completed'
+          ].map((sec) => {
+            const secTasks = tasks.filter((t) => t.section === sec);
+            if (secTasks.length === 0) return null;
+            return (
+              <View key={sec} className="space-y-2.5">
+                <Text className="text-xs font-bold uppercase text-neutral-400 tracking-wider pl-1">
+                  {sec}
+                </Text>
+                <View className="space-y-3">
+                  {secTasks.map((task) => (
+                    <View
+                      key={task.id}
+                      className="bg-white rounded-2xl p-5 shadow-sm shadow-neutral-100 space-y-4"
+                    >
+                      <View className="flex-row justify-between items-start">
+                        <TouchableOpacity
+                          onPress={() => handleOpenTask(task)}
+                          className="space-y-1 pr-2 flex-1"
+                        >
+                          <Text className="text-sm font-bold text-neutral-800 leading-snug">
+                            {task.title}
+                          </Text>
+                          <Text className="text-[10px] font-semibold text-neutral-400">
+                            {task.parentName ? `${task.parentName} · ` : ''}Assigned to{' '}
+                            {task.assignee} · {task.status}
+                            {task.status === 'completed' && task.completedBy
+                              ? ` · Completed by ${task.completedBy}${task.completedAt ? ` at ${task.completedAt}` : ''}`
+                              : ''}
+                          </Text>
+                        </TouchableOpacity>
+                        <View className="bg-neutral-50 px-2.5 py-0.5 rounded-full shrink-0 border border-neutral-100/50">
+                          <Text className="text-[9px] font-semibold text-neutral-500">
+                            {task.time}
+                          </Text>
                         </View>
                       </View>
-                    ))}
-                  </View>
+
+                      {/* Actions */}
+                      <View className="flex-row gap-2.5 pt-3 border-t border-neutral-100">
+                        {task.status !== 'completed' && (
+                          <TouchableOpacity
+                            onPress={() => handleCompleteTask(task.id)}
+                            className="flex-1 bg-[#34c759] py-2 rounded-xl items-center justify-center active:opacity-90"
+                          >
+                            <Text className="text-[10px] font-bold text-white">Complete</Text>
+                          </TouchableOpacity>
+                        )}
+                        <TouchableOpacity
+                          onPress={() => handleReassignTask(task.id)}
+                          className="flex-1 bg-neutral-100 py-2 rounded-xl items-center justify-center active:opacity-90"
+                        >
+                          <Text className="text-[10px] font-bold text-neutral-700">Reassign</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleMessageTask(task.assignee)}
+                          className="flex-1 bg-blue-50 py-2 rounded-xl items-center justify-center active:opacity-90"
+                        >
+                          <Text className="text-[10px] font-bold text-[#007aff]">Message</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
                 </View>
-              );
-            }
-          )}
+              </View>
+            );
+          })}
           <View className="h-24" />
         </ScrollView>
       </View>
@@ -808,7 +826,9 @@ export const CareView: React.FC<CareViewProps> = ({
                     <Text className="text-xs font-bold text-neutral-800">{med.name}</Text>
                     <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
                       {med.dose} · {med.time}
-                      {med.definitionSource ? ` · Rx: ${med.definitionSource} / Adherence: ${med.adherenceSource}` : ''}
+                      {med.definitionSource
+                        ? ` · Rx: ${med.definitionSource} / Adherence: ${med.adherenceSource}`
+                        : ''}
                     </Text>
                   </View>
                 </View>
@@ -890,7 +910,9 @@ export const CareView: React.FC<CareViewProps> = ({
                     <Text className="text-xs font-bold text-neutral-800">{med.name}</Text>
                     <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
                       {med.dose} · {med.time}
-                      {med.definitionSource ? ` · Rx: ${med.definitionSource} / Adherence: ${med.adherenceSource}` : ''}
+                      {med.definitionSource
+                        ? ` · Rx: ${med.definitionSource} / Adherence: ${med.adherenceSource}`
+                        : ''}
                     </Text>
                   </View>
                 </View>
@@ -971,8 +993,7 @@ export const CareView: React.FC<CareViewProps> = ({
                   return {
                     id: a.id,
                     personId: a.personId,
-                    parentName:
-                      matchedPerson?.name || (a.personId === 'mom' ? 'Mom' : 'Dad'),
+                    parentName: matchedPerson?.name || (a.personId === 'mom' ? 'Mom' : 'Dad'),
                     specialty: a.specialty,
                     doctorName: a.doctorName,
                     timeLabel: `${a.date} · ${a.time}${hasZone ? '' : ` ${pAbbr}`}`,
@@ -1021,9 +1042,7 @@ export const CareView: React.FC<CareViewProps> = ({
                   <Text className="text-[10px] font-bold text-[#007aff]">Prepare</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  onPress={() =>
-                    context.showToast(`${appt.specialty} appointment details shared.`)
-                  }
+                  onPress={() => context.showToast(`${appt.specialty} appointment details shared.`)}
                   className="flex-1 bg-neutral-100 py-2 rounded-xl items-center justify-center active:opacity-90 shadow-xs"
                 >
                   <Text className="text-[10px] font-bold text-neutral-600">Share</Text>

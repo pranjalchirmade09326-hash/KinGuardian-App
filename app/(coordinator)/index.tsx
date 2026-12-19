@@ -40,7 +40,10 @@ export default function CoordinatorDashboardRoute() {
               message: String(n.message || ''),
               type: n.notif_type === 'alert' ? 'alert' : 'info',
               time: n.created_at
-                ? new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                ? new Date(n.created_at).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })
                 : 'Recent',
               read: Boolean(n.is_read),
               recipient: 'coordinator' as const
@@ -61,7 +64,9 @@ export default function CoordinatorDashboardRoute() {
         .then((res) => {
           if (!Array.isArray(res?.data)) return;
           const atorv = res.data.find((m: any) =>
-            String(m.medication_name || '').toLowerCase().includes('atorvastatin')
+            String(m.medication_name || '')
+              .toLowerCase()
+              .includes('atorvastatin')
           );
           if (atorv) {
             setDbAtorvastatinTaken(atorv.status === 'taken');

@@ -49,7 +49,11 @@ class HealthConnectService {
             ]);
 
             const now = new Date();
-            const startTime = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+            const startTime = new Date(
+              now.getFullYear(),
+              now.getMonth(),
+              now.getDate()
+            ).toISOString();
             const endTime = now.toISOString();
             const timeRangeFilter = { operator: 'between', startTime, endTime };
 

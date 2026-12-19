@@ -1,11 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  TextInput
-} from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
@@ -36,8 +30,7 @@ export default function WhatsAppHubPage() {
   const [selectedParentId, setSelectedParentId] = useState<string>(
     context?.currentPersonId || parents[0]?.id || ''
   );
-  const selectedParent =
-    parents.find((p) => p.id === selectedParentId) || parents[0] || null;
+  const selectedParent = parents.find((p) => p.id === selectedParentId) || parents[0] || null;
 
   const [recipientPhone, setRecipientPhone] = useState(
     (selectedParent as any)?.phone || '9270756299'
@@ -178,7 +171,9 @@ export default function WhatsAppHubPage() {
             }}
           >
             {/* Left Column: Recipient + Templates + Webhook Simulator */}
-            <View style={{ flex: isWide ? 1 : undefined, width: isWide ? undefined : '100%', gap: 16 }}>
+            <View
+              style={{ flex: isWide ? 1 : undefined, width: isWide ? undefined : '100%', gap: 16 }}
+            >
               {/* Parent Selector (if parents added) */}
               {parents.length > 0 && (
                 <View className="bg-white rounded-2xl p-4 border border-neutral-200/80 shadow-xs">
@@ -258,7 +253,9 @@ export default function WhatsAppHubPage() {
                         key={tpl.id}
                         onPress={() => handleSelectTemplate(tpl.id)}
                         className={`flex-row items-center gap-1.5 px-3 py-2.5 rounded-xl border ${
-                          active ? 'bg-emerald-50 border-[#128C7E]' : 'bg-neutral-50 border-neutral-200'
+                          active
+                            ? 'bg-emerald-50 border-[#128C7E]'
+                            : 'bg-neutral-50 border-neutral-200'
                         }`}
                       >
                         <Icon size={14} color={active ? '#128C7E' : tpl.color} />
@@ -277,7 +274,13 @@ export default function WhatsAppHubPage() {
             </View>
 
             {/* Right Column: Live WhatsApp Preview & Send */}
-            <View style={{ flex: isWide ? 1.15 : undefined, width: isWide ? undefined : '100%', gap: 16 }}>
+            <View
+              style={{
+                flex: isWide ? 1.15 : undefined,
+                width: isWide ? undefined : '100%',
+                gap: 16
+              }}
+            >
               <View className="bg-white rounded-2xl p-4 border border-neutral-200/80 shadow-xs space-y-3">
                 <View className="flex-row items-center justify-between">
                   <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
@@ -314,7 +317,9 @@ export default function WhatsAppHubPage() {
                   className="w-full bg-[#25D366] py-3.5 rounded-2xl flex-row items-center justify-center gap-2 shadow-sm active:opacity-95"
                 >
                   <Send size={17} color="#ffffff" />
-                  <Text className="text-sm font-black text-white">Open &amp; Send via WhatsApp</Text>
+                  <Text className="text-sm font-black text-white">
+                    Open &amp; Send via WhatsApp
+                  </Text>
                 </TouchableOpacity>
 
                 {sentSuccess && (

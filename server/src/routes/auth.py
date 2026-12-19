@@ -8,8 +8,8 @@ import hmac
 import json
 import os
 import time
-from typing import Any, Optional
 import uuid
+from typing import Any, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, Header, status
@@ -21,7 +21,23 @@ from src.middleware.errors import AppError
 
 auth_router = APIRouter(tags=["Auth & bezs-iam"])
 
-_JWT_SECRET = os.getenv("AUTH_JWT_SECRET", "kinguardian-dev-jwt-secret-change-in-prod").encode("utf-8")
+_DEV_JWT_SECRET_DEFAULT = "kinguardian-dev-jwt-secret-change-in-prod"
+_PBKDF2_ITERATIONS = 310_000
+
+
+def _load_jwt_secret() -> bytes:
+    """Load and validate JWT signing secret; fail fast in production if weak or default."""
+    secret = os.getenv("AUTH_JWT_SECRET", "").strip()
+    if config.node_env.lower() == "production":
+        if not secret or secret == _DEV_JWT_SECRET_DEFAULT or len(secret) < 32:
+            raise RuntimeError(
+                "AUTH_JWT_SECRET must be set to a strong secret (>= 32 chars) when NODE_ENV=production."
+            )
+        return secret.encode("utf-8")
+    return (secret or _DEV_JWT_SECRET_DEFAULT).encode("utf-8")
+
+
+_JWT_SECRET = _load_jwt_secret()
 _BEZS_IAM_URL = os.getenv("BEZS_IAM_URL", "").strip().rstrip("/")
 _TOKEN_TTL_SECONDS = 60 * 60 * 24  # 24h
 _REVOKED_JTIS: set[str] = set()
@@ -117,7 +133,32 @@ class SignUpRequest(BaseModel):
 
 
 def _hash_password(password: str) -> str:
-    return hashlib.sha256(f"kinguardian-salt:{password}".encode("utf-8")).hexdigest()
+    """Hash password using PBKDF2-HMAC-SHA256 with a random 16-byte salt."""
+    salt = os.urandom(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${_b64url_encode(salt)}${_b64url_encode(dk)}"
+
+
+def _verify_password(password: str, stored_hash: str) -> tuple[bool, bool]:
+    """Verify password against stored hash; returns (is_valid, needs_rehash)."""
+    if not stored_hash:
+        return False, False
+    if stored_hash.startswith("pbkdf2_sha256$"):
+        parts = stored_hash.split("$")
+        if len(parts) != 4:
+            return False, False
+        try:
+            iterations = int(parts[1])
+            salt = _b64url_decode(parts[2])
+            expected_dk = _b64url_decode(parts[3])
+        except Exception:
+            return False, False
+        actual_dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+        return hmac.compare_digest(actual_dk, expected_dk), iterations < _PBKDF2_ITERATIONS
+
+    # Legacy SHA-256 fallback for existing dev records; rehash on successful login
+    legacy_hash = hashlib.sha256(f"kinguardian-salt:{password}".encode("utf-8")).hexdigest()
+    return hmac.compare_digest(stored_hash, legacy_hash), True
 
 
 async def _ensure_credentials_table() -> None:
@@ -164,7 +205,7 @@ def _issue_jwt(payload: dict[str, Any]) -> str:
 def _verify_jwt(token: str) -> dict[str, Any]:
     parts = token.split(".")
     if len(parts) != 3:
-        raise AppError("Malformed JWT token", status.HTTP_401_UNAUTHORIZED, "INVALID_TOKEN")
+        raise AppError(status.HTTP_401_UNAUTHORIZED, "INVALID_TOKEN", "Malformed JWT token")
     h_b64, p_b64, s_b64 = parts
     signing_input = f"{h_b64}.{p_b64}".encode("ascii")
     expected_sig = hmac.new(_JWT_SECRET, signing_input, hashlib.sha256).digest()
@@ -174,13 +215,13 @@ def _verify_jwt(token: str) -> dict[str, Any]:
             raise ValueError("Signature mismatch")
         payload = json.loads(_b64url_decode(p_b64).decode("utf-8"))
     except Exception as exc:
-        raise AppError("Invalid JWT signature", status.HTTP_401_UNAUTHORIZED, "INVALID_TOKEN") from exc
+        raise AppError(status.HTTP_401_UNAUTHORIZED, "INVALID_TOKEN", "Invalid JWT signature") from exc
 
     if int(payload.get("exp", 0)) < int(time.time()):
-        raise AppError("Session token expired", status.HTTP_401_UNAUTHORIZED, "TOKEN_EXPIRED")
+        raise AppError(status.HTTP_401_UNAUTHORIZED, "TOKEN_EXPIRED", "Session token expired")
     jti = payload.get("jti")
     if jti and jti in _REVOKED_JTIS:
-        raise AppError("Session token revoked", status.HTTP_401_UNAUTHORIZED, "TOKEN_REVOKED")
+        raise AppError(status.HTTP_401_UNAUTHORIZED, "TOKEN_REVOKED", "Session token revoked")
     return payload
 
 
@@ -232,14 +273,14 @@ async def require_authenticated_session(
     if not authorization or not authorization.lower().startswith("bearer "):
         await _log_auth_audit("missing_bearer_token")
         raise AppError(
-            "Authentication required: missing Bearer token.",
             status.HTTP_401_UNAUTHORIZED,
             "UNAUTHORIZED",
+            "Authentication required: missing Bearer token.",
         )
     token = authorization.split(" ", 1)[1].strip()
     if not token:
         await _log_auth_audit("empty_bearer_token")
-        raise AppError("Empty Bearer token.", status.HTTP_401_UNAUTHORIZED, "UNAUTHORIZED")
+        raise AppError(status.HTTP_401_UNAUTHORIZED, "UNAUTHORIZED", "Empty Bearer token.")
 
     if _BEZS_IAM_URL:
         iam_session = await _verify_bezs_iam_session(token)
@@ -256,7 +297,7 @@ async def require_authenticated_session(
             try:
                 rev = await query("SELECT jti FROM auth_revocations WHERE jti = %s LIMIT 1;", [jti])
                 if rev.rows:
-                    raise AppError("Session token revoked", status.HTTP_401_UNAUTHORIZED, "TOKEN_REVOKED")
+                    raise AppError(status.HTTP_401_UNAUTHORIZED, "TOKEN_REVOKED", "Session token revoked")
             except AppError:
                 raise
             except Exception:
@@ -265,9 +306,9 @@ async def require_authenticated_session(
             current_sv = await _get_user_session_version(user_id)
             if int(payload.get("sv", 1)) < current_sv:
                 raise AppError(
-                    "Stale session invalidated by security policy",
                     status.HTTP_401_UNAUTHORIZED,
                     "STALE_SESSION_REVOKED",
+                    "Stale session invalidated by security policy",
                 )
         return payload
     except AppError as exc:
@@ -331,10 +372,10 @@ async def sign_up(payload: SignUpRequest) -> dict:
 
     email = payload.email.strip().lower()
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        raise AppError("Please enter a valid email address.", status.HTTP_400_BAD_REQUEST, "INVALID_EMAIL")
+        raise AppError(status.HTTP_400_BAD_REQUEST, "INVALID_EMAIL", "Please enter a valid email address.")
     phone_val = (payload.phone or "").strip()
     if not re.match(r"^\+?[0-9\s\-()]{7,20}$", phone_val):
-        raise AppError("Phone number is required (at least 7 digits).", status.HTTP_400_BAD_REQUEST, "PHONE_REQUIRED")
+        raise AppError(status.HTTP_400_BAD_REQUEST, "PHONE_REQUIRED", "Phone number is required (at least 7 digits).")
     pw = payload.password
     if (
         len(pw) < 8
@@ -344,46 +385,50 @@ async def sign_up(payload: SignUpRequest) -> dict:
         or not re.search(r"[^A-Za-z0-9]", pw)
     ):
         raise AppError(
-            "Password must be at least 8 characters and include uppercase, lowercase, number, and special character.",
             status.HTTP_400_BAD_REQUEST,
             "WEAK_PASSWORD",
+            "Password must be at least 8 characters and include uppercase, lowercase, number, and special character.",
         )
     role = payload.role if payload.role in ("coordinator", "parent", "caregiver") else "coordinator"
 
-    existing = await query("SELECT * FROM users WHERE LOWER(email) = %s LIMIT 1;", [email])
-    if existing.rows:
-        db_user = existing.rows[0]
-    else:
-        ins = await query(
-            """
-            INSERT INTO users (name, email, role, city, country, phone)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            RETURNING *;
-            """,
-            [
-                payload.name.strip(),
-                email,
-                role,
-                (payload.city or "").strip(),
-                (payload.country or "India").strip(),
-                payload.phone.strip() if payload.phone else None,
-            ],
+    existing = await query("SELECT id FROM users WHERE LOWER(email) = %s LIMIT 1;", [email])
+    existing_cred = await query(
+        "SELECT email FROM auth_credentials WHERE LOWER(email) = %s LIMIT 1;", [email]
+    )
+    if existing.rows or existing_cred.rows:
+        raise AppError(
+            status.HTTP_409_CONFLICT,
+            "EMAIL_ALREADY_EXISTS",
+            "An account with this email already exists.",
         )
-        db_user = ins.rows[0]
+
+    ins = await query(
+        """
+        INSERT INTO users (name, email, role, city, country, phone)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        RETURNING *;
+        """,
+        [
+            payload.name.strip(),
+            email,
+            role,
+            (payload.city or "").strip(),
+            (payload.country or "India").strip(),
+            payload.phone.strip() if payload.phone else None,
+        ],
+    )
+    db_user = ins.rows[0]
 
     uid = str(db_user["id"])
     pw_hash = _hash_password(payload.password)
-    try:
-        await query(
-            """
-            INSERT INTO auth_credentials (email, user_id, password_hash)
-            VALUES (%s, %s, %s)
-            ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, user_id = EXCLUDED.user_id;
-            """,
-            [email, uid, pw_hash],
-        )
-    except Exception:
-        pass
+    await query(
+        """
+        INSERT INTO auth_credentials (email, user_id, password_hash)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (email) DO NOTHING;
+        """,
+        [email, uid, pw_hash],
+    )
 
     user_profile = {
         "id": uid,
@@ -454,12 +499,12 @@ async def sign_in(payload: SignInRequest) -> dict:
                             or [{"organization_id": "bezs-iam", "role": iam_user.get("role", "coordinator"), "status": "active"}],
                         },
                     }
-            raise AppError("Invalid bezs-iam credentials", status.HTTP_401_UNAUTHORIZED, "INVALID_CREDENTIALS")
+            raise AppError(status.HTTP_401_UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid bezs-iam credentials")
         except AppError:
             raise
         except Exception as exc:
             raise AppError(
-                f"bezs-iam unreachable: {exc}", status.HTTP_503_SERVICE_UNAVAILABLE, "IAM_UNAVAILABLE"
+                status.HTTP_503_SERVICE_UNAVAILABLE, "IAM_UNAVAILABLE", f"bezs-iam unreachable: {exc}"
             ) from exc
 
     # 2. Check database `users` table (dev test accounts ONLY allowed when NODE_ENV != production)
@@ -486,17 +531,25 @@ async def sign_in(payload: SignInRequest) -> dict:
         memberships = account["memberships"]
     elif db_user:
         await _ensure_credentials_table()
-        try:
-            cred_res = await query(
-                "SELECT password_hash FROM auth_credentials WHERE LOWER(email) = %s LIMIT 1;",
-                [email],
-            )
-            if cred_res.rows and cred_res.rows[0].get("password_hash") != _hash_password(payload.password):
-                raise AppError("Invalid email or password", status.HTTP_401_UNAUTHORIZED, "INVALID_CREDENTIALS")
-        except AppError:
-            raise
-        except Exception:
-            pass
+        cred_res = await query(
+            "SELECT password_hash FROM auth_credentials WHERE LOWER(email) = %s LIMIT 1;",
+            [email],
+        )
+        if not cred_res.rows:
+            raise AppError(status.HTTP_401_UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid email or password")
+        is_valid, needs_rehash = _verify_password(
+            payload.password, cred_res.rows[0].get("password_hash") or ""
+        )
+        if not is_valid:
+            raise AppError(status.HTTP_401_UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid email or password")
+        if needs_rehash:
+            try:
+                await query(
+                    "UPDATE auth_credentials SET password_hash = %s WHERE LOWER(email) = %s;",
+                    [_hash_password(payload.password), email],
+                )
+            except Exception:
+                pass
         user_profile = {
             "id": str(db_user["id"]),
             "name": db_user.get("name") or "Coordinator",
@@ -510,7 +563,7 @@ async def sign_in(payload: SignInRequest) -> dict:
             {"organization_id": "kinguardian-family-01", "role": user_profile["role"], "status": "active"}
         ]
     else:
-        raise AppError("Invalid email or password", status.HTTP_401_UNAUTHORIZED, "INVALID_CREDENTIALS")
+        raise AppError(status.HTTP_401_UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid email or password")
 
     current_sv = await _get_user_session_version(user_profile["id"])
     jwt_token = _issue_jwt(
@@ -587,9 +640,9 @@ async def require_coordinator_access(
     """Reject parent role with 403 Forbidden (AUTH-002)."""
     if session.get("role") == "parent":
         raise AppError(
-            "Forbidden: Parent accounts cannot access coordinator routes.",
             status.HTTP_403_FORBIDDEN,
             "COORDINATOR_ROLE_REQUIRED",
+            "Forbidden: Parent accounts cannot access coordinator routes.",
         )
     return {"success": True, "data": {"authorized": True, "role": session.get("role")}}
 
@@ -626,9 +679,9 @@ async def assert_family_membership(session: dict[str, Any], target_family_id: st
 
     await _log_auth_audit(f"cross_family_denied:{target}", str(user_id) if user_id else None)
     raise AppError(
-        "Forbidden: You do not have membership or care_grant access to this family.",
         status.HTTP_403_FORBIDDEN,
         "CROSS_FAMILY_ACCESS_DENIED",
+        "Forbidden: You do not have membership or care_grant access to this family.",
     )
 
 

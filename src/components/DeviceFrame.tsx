@@ -52,7 +52,11 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
         style={{
           flex: 1,
           flexDirection: isSmallScreen ? 'column' : 'row',
-          backgroundColor: isSmallScreen ? (appMode === 'parent' ? '#fffbeb' : '#fdfbf7') : '#020617',
+          backgroundColor: isSmallScreen
+            ? appMode === 'parent'
+              ? '#fffbeb'
+              : '#fdfbf7'
+            : '#020617',
           padding: isSmallScreen ? 0 : 24,
           justifyContent: 'center',
           alignItems: 'center',
@@ -66,7 +70,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
         <View
           style={{
             width: isSmallScreen ? '100%' : 393 + 24,
-            height: isSmallScreen ? '100%' as any : frameHeight,
+            height: isSmallScreen ? ('100%' as any) : frameHeight,
             borderRadius: isSmallScreen ? 0 : 48,
             borderWidth: isSmallScreen ? 0 : 12,
             borderColor: '#1e293b',
@@ -87,7 +91,9 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
               backgroundColor={appMode === 'parent' ? '#fffbeb' : '#fdfbf7'}
             />
             <KeyboardAvoidingView behavior={undefined} style={{ flex: 1, position: 'relative' }}>
-              <View style={{ flex: 1 }} className={bgStyle}>{mainApp}</View>
+              <View style={{ flex: 1 }} className={bgStyle}>
+                {mainApp}
+              </View>
 
               {/* Global Toast Banner */}
               {context.toastMessage && (

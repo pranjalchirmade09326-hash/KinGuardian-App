@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
+
+logger = logging.getLogger("kinguardian.config")
 
 # Load .env from cwd, server directory, or project root if present
 for _candidate in (
@@ -65,6 +68,10 @@ def load_config() -> Config:
 
     cors_origin = os.getenv("CORS_ORIGIN", "*")
     cors_origins, cors_allow_credentials = parse_cors_origins(cors_origin)
+    if node_env.lower() == "production" and "*" in cors_origins:
+        logger.warning(
+            "[CONFIG] CORS_ORIGIN is '*' in production; set explicit allowed origins."
+        )
 
     use_in_memory_db = _parse_bool_env("USE_IN_MEMORY_DB") is True
     allow_fallback_env = _parse_bool_env("ALLOW_IN_MEMORY_FALLBACK")

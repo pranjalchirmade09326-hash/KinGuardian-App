@@ -8,12 +8,12 @@ services:
       POSTGRES_PASSWORD: kinguardian_secret_pw
       POSTGRES_DB: kinguardian_db
     ports:
-      - "5432:5432"
+      - '5432:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./server/src/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kinguardian -d kinguardian_db"]
+      test: ['CMD-SHELL', 'pg_isready -U kinguardian -d kinguardian_db']
       interval: 5s
       timeout: 5s
       retries: 5
@@ -30,16 +30,23 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      PORT: "4000"
+      PORT: '4000'
       NODE_ENV: production
       DATABASE_URL: postgresql://kinguardian:kinguardian_secret_pw@postgres:5432/kinguardian_db
-      CORS_ORIGIN: "*"
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
     ports:
-      - "4000:4000"
+      - '4000:4000'
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health', timeout=3)"]
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request; urllib.request.urlopen('http://localhost:4000/health', timeout=3)"
+        ]
       interval: 10s
       timeout: 5s
       retries: 3

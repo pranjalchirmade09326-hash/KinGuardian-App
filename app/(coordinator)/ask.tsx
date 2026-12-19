@@ -90,9 +90,10 @@ export default function CoordinatorAskRoute() {
         {
           id: `msg-${Date.now()}-denied`,
           sender: 'kinguardian',
-          text: mentionsMom && !momPerson
-            ? 'I cannot share information about Mom because you are not authorized for her profile. I can only answer questions about family members you have active permission for.'
-            : `Access restricted: Active parent consent is required before AI can summarize ${subjectName}'s health data.`
+          text:
+            mentionsMom && !momPerson
+              ? 'I cannot share information about Mom because you are not authorized for her profile. I can only answer questions about family members you have active permission for.'
+              : `Access restricted: Active parent consent is required before AI can summarize ${subjectName}'s health data.`
         }
       ]);
       return;
@@ -128,7 +129,7 @@ export default function CoordinatorAskRoute() {
         }
       }
     } catch (err: any) {
-      if (err?.status === 403) {
+      if (err?.statusCode === 403 || err?.status === 403) {
         setLoading(false);
         setMessages((prev) => [
           ...prev,
@@ -145,11 +146,7 @@ export default function CoordinatorAskRoute() {
 
     if (!rawResult) {
       aiUnavailableFallback = true;
-      rawResult = generateIntelligentHealthcareAnswer(
-        activeQuery,
-        subjectName,
-        context.currentBP
-      );
+      rawResult = generateIntelligentHealthcareAnswer(activeQuery, subjectName, context.currentBP);
     }
 
     const formatted = formatAIResponse(rawResult);
@@ -276,7 +273,10 @@ export default function CoordinatorAskRoute() {
                                       m.id === msg.id && m.proposedAction
                                         ? {
                                             ...m,
-                                            proposedAction: { ...m.proposedAction, status: 'executed' }
+                                            proposedAction: {
+                                              ...m.proposedAction,
+                                              status: 'executed'
+                                            }
                                           }
                                         : m
                                     )
@@ -419,6 +419,8 @@ export default function CoordinatorAskRoute() {
               <TextInput
                 value={query}
                 onChangeText={setQuery}
+                onSubmitEditing={() => handleAsk()}
+                returnKeyType="send"
                 placeholder="Ask anything…"
                 placeholderTextColor="#8e8e93"
                 className="flex-1 py-3 text-xs text-neutral-800 font-semibold"

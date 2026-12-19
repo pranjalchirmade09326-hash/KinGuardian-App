@@ -121,7 +121,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                       phone: prof.phone || parsedUser.phone
                     };
                     setUser(updatedUser);
-                    AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(updatedUser)).catch(() => {});
+                    AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(updatedUser)).catch(
+                      () => {}
+                    );
                   }
                 })
                 .catch(() => {

@@ -368,8 +368,8 @@ export default function AboutScreen() {
             </Text>
             <Text style={{ fontSize: 15, color: colors.textSecondary, lineHeight: 25 }}>
               Guided by the mission to help you "be there for your parents, even when you're far
-              away," KinGuardian connects adult children abroad, aging parents, and local
-              caregivers in India, replacing constant worry with clarity and peace of mind.
+              away," KinGuardian connects adult children abroad, aging parents, and local caregivers
+              in India, replacing constant worry with clarity and peace of mind.
             </Text>
           </View>
 
@@ -402,10 +402,19 @@ export default function AboutScreen() {
                 <Text style={{ fontSize: 18, fontWeight: '900', color: colors.text }}>
                   Pranjal Chirmade
                 </Text>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: '#007aff', textAlign: 'center' }}>
+                <Text
+                  style={{ fontSize: 12, fontWeight: '700', color: '#007aff', textAlign: 'center' }}
+                >
                   AI Software Engineer
                 </Text>
-                <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#16a34a', textAlign: 'center' }}>
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: '600',
+                    color: '#16a34a',
+                    textAlign: 'center'
+                  }}
+                >
                   Full-Stack Developer
                 </Text>
               </View>
@@ -415,7 +424,14 @@ export default function AboutScreen() {
             <View style={{ flex: 1, gap: 12 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Sparkles size={16} color="#007aff" />
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#007aff', textTransform: 'uppercase' }}>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '800',
+                    color: '#007aff',
+                    textTransform: 'uppercase'
+                  }}
+                >
                   Engineering KinGuardian From the Ground Up
                 </Text>
               </View>
@@ -426,9 +442,9 @@ export default function AboutScreen() {
                 answers complex health questions in plain English, any time of day.
               </Text>
               <Text style={{ fontSize: 14.5, color: colors.textSecondary, lineHeight: 23 }}>
-                Building on a passion for AI and human-centered design, Pranjal ensures that
-                every NRI family gets a calm, reliable window into their parents' daily
-                well-being — so conversations go back to being about connection, not worry.
+                Building on a passion for AI and human-centered design, Pranjal ensures that every
+                NRI family gets a calm, reliable window into their parents' daily well-being — so
+                conversations go back to being about connection, not worry.
               </Text>
 
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 }}>
@@ -475,7 +491,9 @@ export default function AboutScreen() {
             >
               Ready to Replace Worry with Peace of Mind?
             </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
+            <View
+              style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}
+            >
               <TouchableOpacity
                 onPress={() => router.push('/(auth)/sign-up')}
                 style={{

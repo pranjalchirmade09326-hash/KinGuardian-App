@@ -1,11 +1,19 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Platform,
+  TextInput
+} from 'react-native';
 import { AppContext } from '../../src/store/AppContext';
 import { ParentBottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
-import { Mic, Volume2, Sparkles, HelpCircle } from 'lucide-react-native';
+import { Mic, Volume2, Sparkles, HelpCircle, Send } from 'lucide-react-native';
 import { formatAIResponse } from '../../src/utils/aiFormatter';
 import { apiClient } from '../../src/services/api-client/client';
 
@@ -17,6 +25,7 @@ export default function ParentVoiceRoute() {
   const [transcript, setTranscript] = useState<string | null>(null);
   const [aiReply, setAiReply] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [typedQuery, setTypedQuery] = useState('');
   const mediaRecorderRef = useRef<any>(null);
   const mediaStreamRef = useRef<any>(null);
   const audioChunksRef = useRef<any[]>([]);
@@ -108,9 +117,11 @@ export default function ParentVoiceRoute() {
       if (!replyText) {
         replyText = 'AI assistant could not generate a response right now. Please try again.';
       }
-    } catch {
+    } catch (err: any) {
       replyText =
-        'Unable to reach KinGuardian AI right now. Please check your connection and try again.';
+        err?.statusCode === 403 || err?.status === 403
+          ? 'Access restricted: Active consent is required before AI can summarize this profile.'
+          : 'Unable to reach KinGuardian AI right now. Please check your connection and try again.';
     }
 
     setLoading(false);
@@ -271,7 +282,9 @@ export default function ParentVoiceRoute() {
           };
 
           setRecording(true);
-          context.showToast(`Listening to ${context.primaryParentName}... Tap red button when done.`);
+          context.showToast(
+            `Listening to ${context.primaryParentName}... Tap red button when done.`
+          );
           recorder.start();
           maxTimerRef.current = setTimeout(() => {
             if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -357,6 +370,36 @@ export default function ParentVoiceRoute() {
                 </Text>
               </View>
             )}
+          </View>
+
+          {/* Type a question */}
+          <View className="flex-row items-center bg-white border border-neutral-200 rounded-full px-4 py-1.5 shadow-sm">
+            <TextInput
+              value={typedQuery}
+              onChangeText={setTypedQuery}
+              onSubmitEditing={() => {
+                const q = typedQuery.trim();
+                if (!q || loading) return;
+                setTypedQuery('');
+                handleSelectPrompt(q);
+              }}
+              returnKeyType="send"
+              placeholder="Type your health question…"
+              placeholderTextColor="#8e8e93"
+              className="flex-1 py-2 text-xs text-neutral-800 font-semibold"
+            />
+            <TouchableOpacity
+              onPress={() => {
+                const q = typedQuery.trim();
+                if (!q || loading) return;
+                setTypedQuery('');
+                handleSelectPrompt(q);
+              }}
+              disabled={loading || !typedQuery.trim()}
+              className="w-8 h-8 rounded-full bg-[#007aff] items-center justify-center active:scale-95"
+            >
+              <Send size={13} color="#ffffff" />
+            </TouchableOpacity>
           </View>
 
           {/* Prompts list grid */}

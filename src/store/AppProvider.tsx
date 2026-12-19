@@ -231,10 +231,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const user = auth?.user;
   const isDemoAccount = Boolean(
     user &&
-      (user.id === ANJALI_USER_ID ||
-        user.id === RAMESH_USER_ID ||
-        user.email?.toLowerCase() === 'anjali@kinguardian.com' ||
-        user.email?.toLowerCase() === 'ramesh@kinguardian.com')
+    (user.id === ANJALI_USER_ID ||
+      user.id === RAMESH_USER_ID ||
+      user.email?.toLowerCase() === 'anjali@kinguardian.com' ||
+      user.email?.toLowerCase() === 'ramesh@kinguardian.com')
   );
 
   const [currentUser, setCurrentUser] = useState<DemoUser>(DEMO_USERS[0]);
@@ -536,7 +536,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               const famId =
                 storedFamilyId ||
-                (famListRes?.data && famListRes.data.length > 0 ? famListRes.data[0].id : undefined);
+                (famListRes?.data && famListRes.data.length > 0
+                  ? famListRes.data[0].id
+                  : undefined);
               if (famId) {
                 const activeFamStorageKey = `@kinguardian_${user.id}_family_id`;
                 setActiveFamilyId(famId);
@@ -609,7 +611,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                       dose: m.dose || '',
                       frequency: m.frequency || 'Daily',
                       scheduledTime: m.scheduled_time || '8:00 AM',
-                      status: m.status === 'taken' ? 'taken' : m.status === 'missed' ? 'missed' : 'upcoming'
+                      status:
+                        m.status === 'taken'
+                          ? 'taken'
+                          : m.status === 'missed'
+                            ? 'missed'
+                            : 'upcoming'
                     }))
                   );
                 }
@@ -641,9 +648,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                       personId: d.subject_id ? String(d.subject_id) : undefined,
                       name: d.title || d.filename || 'Medical Record',
                       category: d.category || 'Medical History',
-                      date: d.created_at
-                        ? new Date(d.created_at).toLocaleDateString()
-                        : 'Uploaded',
+                      date: d.created_at ? new Date(d.created_at).toLocaleDateString() : 'Uploaded',
                       status: d.status || 'parsed',
                       summary: d.summary || 'Uploaded medical record.',
                       findings: Array.isArray(d.findings) ? d.findings : [],
@@ -779,10 +784,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await AsyncStorage.setItem('kinguardian_demo_bp_v2', currentBP);
         await AsyncStorage.setItem('kinguardian_demo_people_v2', JSON.stringify(people));
         await AsyncStorage.setItem('kinguardian_demo_medications_v2', JSON.stringify(medications));
-        await AsyncStorage.setItem('kinguardian_demo_notifications_v2', JSON.stringify(notifications));
+        await AsyncStorage.setItem(
+          'kinguardian_demo_notifications_v2',
+          JSON.stringify(notifications)
+        );
         await AsyncStorage.setItem('kinguardian_demo_tasks_v2', JSON.stringify(careTasks));
         await AsyncStorage.setItem('kinguardian_demo_records_v2', JSON.stringify(records));
-        await AsyncStorage.setItem('kinguardian_demo_contacts_v2', JSON.stringify(emergencyContacts));
+        await AsyncStorage.setItem(
+          'kinguardian_demo_contacts_v2',
+          JSON.stringify(emergencyContacts)
+        );
         await AsyncStorage.setItem('kinguardian_demo_alerts_v2', JSON.stringify(activeAlerts));
       } catch (err) {
         console.warn('Failed to save offline state:', err);
@@ -1197,7 +1208,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       setGlucoseHistory((prev) => [newLog, ...prev]);
       setRecords((prev) => [loggedEvent, ...prev]);
-      showToast(`Logged fasting sugar ${val} mg/dL on behalf of ${targetSubject?.name || 'Parent'}.`);
+      showToast(
+        `Logged fasting sugar ${val} mg/dL on behalf of ${targetSubject?.name || 'Parent'}.`
+      );
     });
   };
 
@@ -1299,7 +1312,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const updatedPerson = await familyService.updateCheckIn('dad', status);
       const targetSubject = people.find((p) => p.id === currentPersonId) || people[0];
       const subjectUuid =
-        targetSubject?.backendSubjectId || (user?.id && UUID_REGEX.test(user.id) ? user.id : undefined);
+        targetSubject?.backendSubjectId ||
+        (user?.id && UUID_REGEX.test(user.id) ? user.id : undefined);
       const noteText = note?.trim() || `Logged ${status} check-in`;
       const severity: 'low' | 'medium' | 'high' | 'critical' =
         status === 'Unwell'
@@ -1311,8 +1325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : 'low';
 
       if (subjectUuid && UUID_REGEX.test(subjectUuid)) {
-        const mappedFeeling =
-          status === 'Good' ? 'good' : status === 'Tired' ? 'okay' : 'not_well';
+        const mappedFeeling = status === 'Good' ? 'good' : status === 'Tired' ? 'okay' : 'not_well';
         await postCareApi(`/subjects/${subjectUuid}/check-ins`, 'POST', {
           feeling: mappedFeeling,
           note: noteText,
@@ -1625,7 +1638,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ) ||
       people.find((p) => p.id === currentPersonId) ||
       people[0];
-    const targetPersonId = targetSubject?.id || (med.person.toLowerCase().includes('dad') ? 'dad' : 'mom');
+    const targetPersonId =
+      targetSubject?.id || (med.person.toLowerCase().includes('dad') ? 'dad' : 'mom');
     if (targetSubject?.backendSubjectId && UUID_REGEX.test(targetSubject.backendSubjectId)) {
       try {
         await apiClient.medications.updateDefinition(targetSubject.backendSubjectId, {
@@ -1634,7 +1648,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           action: 'create'
         });
       } catch (err: any) {
-        if (err?.status === 403 || String(err?.message || '').toLowerCase().includes('permission')) {
+        if (
+          err?.status === 403 ||
+          String(err?.message || '')
+            .toLowerCase()
+            .includes('permission')
+        ) {
           showToast('Permission denied: You lack medication-management permission.');
           return;
         }
@@ -1826,7 +1845,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       const updated = await medicationService.markTaken(medicationId, 'taken');
       const medItem = medications.find((m) => m.id === medicationId);
-      const targetSubject = people.find((p) => p.id === (medItem?.personId || currentPersonId)) || people[0];
+      const targetSubject =
+        people.find((p) => p.id === (medItem?.personId || currentPersonId)) || people[0];
       const subjectUuid = targetSubject?.backendSubjectId;
       if (subjectUuid && UUID_REGEX.test(subjectUuid)) {
         postCareApi(`/subjects/${subjectUuid}/medications/adherence`, 'POST', {
@@ -2256,9 +2276,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newInsights: AIInsight[] = [...DEFAULT_AI_INSIGHTS];
     let newBP = '120/80 mmHg';
     const customAddedParents = people.filter((p) => p.id !== 'dad' && p.id !== 'mom');
-    let newPeople = isDemoAccount
-      ? [...INITIAL_PEOPLE, ...customAddedParents]
-      : [...people];
+    let newPeople = isDemoAccount ? [...INITIAL_PEOPLE, ...customAddedParents] : [...people];
 
     if (scenario === 'normal') {
       newPeople = newPeople.map((p) => {
@@ -2326,8 +2344,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         {
           id: `scen-notif-missed-${Date.now()}`,
           title: 'Adherence Alert: Evening Atorvastatin',
-          message:
-            'I noticed Dad missed his evening Atorvastatin dose. Reminder sent to parent.',
+          message: 'I noticed Dad missed his evening Atorvastatin dose. Reminder sent to parent.',
           type: 'alert',
           time: 'Just now',
           read: false,

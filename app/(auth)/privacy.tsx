@@ -78,12 +78,12 @@ export default function PrivacyScreen() {
           <View style={{ gap: 24 }}>
             {sections.map((sec, idx) => (
               <View key={idx}>
-                <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 8 }}>
+                <Text
+                  style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 8 }}
+                >
                   {sec.title}
                 </Text>
-                <Text style={{ fontSize: 14.5, color: '#475569', lineHeight: 24 }}>
-                  {sec.body}
-                </Text>
+                <Text style={{ fontSize: 14.5, color: '#475569', lineHeight: 24 }}>{sec.body}</Text>
               </View>
             ))}
 

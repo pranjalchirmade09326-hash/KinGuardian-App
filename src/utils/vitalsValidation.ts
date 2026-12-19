@@ -38,7 +38,10 @@ export function validateBloodPressure(
   }
 
   if (systolic - diastolic < 15) {
-    return { valid: false, error: 'Difference between systolic and diastolic must be at least 15 mmHg.' };
+    return {
+      valid: false,
+      error: 'Difference between systolic and diastolic must be at least 15 mmHg.'
+    };
   }
 
   return { valid: true };

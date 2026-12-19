@@ -165,7 +165,9 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
     setStaleHours(14);
     setDevices((prev) =>
       prev.map((d, idx) =>
-        idx === 0 ? { ...d, status: 'error', lastSyncedText: 'Last synced 14 hours ago (Stale)' } : d
+        idx === 0
+          ? { ...d, status: 'error', lastSyncedText: 'Last synced 14 hours ago (Stale)' }
+          : d
       )
     );
     if (subjectId && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(subjectId)) {
@@ -303,8 +305,9 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
             Normalized Activity (WearableDataGateway • Primary: {normalizedActivity.provider})
           </Text>
           <Text className="text-xs font-bold text-slate-800">
-            {normalizedActivity.steps.toLocaleString()} steps • {normalizedActivity.activeMinutes} min active •{' '}
-            {normalizedActivity.heartRateBpm} bpm • {normalizedActivity.sleepHours}h sleep
+            {normalizedActivity.steps.toLocaleString()} steps • {normalizedActivity.activeMinutes}{' '}
+            min active • {normalizedActivity.heartRateBpm} bpm • {normalizedActivity.sleepHours}h
+            sleep
           </Text>
           <Text className="text-[10px] font-semibold text-indigo-700">
             Source provenance:{' '}

@@ -228,7 +228,9 @@ export const MedicalRecordsPanel: React.FC = () => {
                 key={p.id}
                 onPress={() => setSelectedId(p.id)}
                 className={`px-4 py-2 rounded-full border ${
-                  activeId === p.id ? 'bg-[#007aff] border-[#007aff]' : 'bg-white border-neutral-200'
+                  activeId === p.id
+                    ? 'bg-[#007aff] border-[#007aff]'
+                    : 'bg-white border-neutral-200'
                 }`}
               >
                 <Text
@@ -286,15 +288,13 @@ export const MedicalRecordsPanel: React.FC = () => {
                 borderWidth: 1,
                 borderRadius: 10,
                 padding: 12,
-                marginBottom: 10,
+                marginBottom: 10
               }}
             >
               <Text style={{ fontSize: 12, fontWeight: '700', color: '#1E3A8A', marginBottom: 4 }}>
                 FHIR Conditions (Direct Source of Truth)
               </Text>
-              <Text style={{ fontSize: 13, color: '#1E40AF' }}>
-                {fhirConditions.join(' • ')}
-              </Text>
+              <Text style={{ fontSize: 13, color: '#1E40AF' }}>{fhirConditions.join(' • ')}</Text>
             </View>
           )}
 
@@ -368,9 +368,24 @@ export const MedicalRecordsPanel: React.FC = () => {
               </TouchableOpacity>
             </View>
           ))}
-          <Field label="Doctor name" value={doctorName} onChangeText={setDoctorName} placeholder="Dr. Sharma" />
-          <Field label="Specialty" value={doctorSpecialty} onChangeText={setDoctorSpecialty} placeholder="Cardiology" />
-          <Field label="Phone" value={doctorPhone} onChangeText={setDoctorPhone} placeholder="+91 ..." />
+          <Field
+            label="Doctor name"
+            value={doctorName}
+            onChangeText={setDoctorName}
+            placeholder="Dr. Sharma"
+          />
+          <Field
+            label="Specialty"
+            value={doctorSpecialty}
+            onChangeText={setDoctorSpecialty}
+            placeholder="Cardiology"
+          />
+          <Field
+            label="Phone"
+            value={doctorPhone}
+            onChangeText={setDoctorPhone}
+            placeholder="+91 ..."
+          />
           <TouchableOpacity
             onPress={addDoctor}
             className="bg-[#007aff] py-3 rounded-xl items-center active:scale-95"
@@ -402,10 +417,26 @@ export const MedicalRecordsPanel: React.FC = () => {
               </TouchableOpacity>
             ))}
           </View>
-          <Field label="Title" value={title} onChangeText={setTitle} placeholder="e.g. HbA1c 6.4%" />
+          <Field
+            label="Title"
+            value={title}
+            onChangeText={setTitle}
+            placeholder="e.g. HbA1c 6.4%"
+          />
           <Field label="Date" value={date} onChangeText={setDate} placeholder="e.g. 14 Aug 2026" />
-          <Field label="Doctor / hospital" value={provider} onChangeText={setProvider} placeholder="e.g. Apollo Hospital" />
-          <Field label="Notes" value={notes} onChangeText={setNotes} placeholder="Findings, dosage, follow-up" multiline />
+          <Field
+            label="Doctor / hospital"
+            value={provider}
+            onChangeText={setProvider}
+            placeholder="e.g. Apollo Hospital"
+          />
+          <Field
+            label="Notes"
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Findings, dosage, follow-up"
+            multiline
+          />
           <TouchableOpacity
             onPress={saveRecord}
             className="bg-[#34c759] py-3 rounded-xl items-center active:scale-95"
@@ -426,7 +457,9 @@ export const MedicalRecordsPanel: React.FC = () => {
                   key={t}
                   onPress={() => setTypeFilter(t)}
                   className={`px-3.5 py-1.5 rounded-full border ${
-                    typeFilter === t ? 'bg-[#007aff] border-[#007aff]' : 'bg-white border-neutral-200'
+                    typeFilter === t
+                      ? 'bg-[#007aff] border-[#007aff]'
+                      : 'bg-white border-neutral-200'
                   }`}
                 >
                   <Text
@@ -453,7 +486,9 @@ export const MedicalRecordsPanel: React.FC = () => {
                 <View className="flex-1 space-y-1">
                   <View className="flex-row items-center gap-2">
                     <View className="bg-[#eff4ff] px-2 py-0.5 rounded-full">
-                      <Text className="text-[8px] font-black text-[#4338ca] uppercase">{r.tag}</Text>
+                      <Text className="text-[8px] font-black text-[#4338ca] uppercase">
+                        {r.tag}
+                      </Text>
                     </View>
                     <Text className="text-xs font-bold text-neutral-900 flex-1">{r.title}</Text>
                   </View>
@@ -461,7 +496,9 @@ export const MedicalRecordsPanel: React.FC = () => {
                     <Text className="text-[10px] text-neutral-400 font-semibold">{r.subtitle}</Text>
                   )}
                   {!!r.details && (
-                    <Text className="text-[11px] text-neutral-600 leading-relaxed">{r.details}</Text>
+                    <Text className="text-[11px] text-neutral-600 leading-relaxed">
+                      {r.details}
+                    </Text>
                   )}
                 </View>
                 <TouchableOpacity
