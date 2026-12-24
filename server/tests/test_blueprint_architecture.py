@@ -1,0 +1,91 @@
+"""Unit tests for Dual-MCP scope filtering, NeMo emergency short-circuit, JevGate, and HITL FHIR write."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agent.graph import run_clinical_graph
+from agent.mcp_clients import filter_mcp_tools
+from agent.memory.mem0_adapter import recall_patient_memories, store_patient_memory
+from src.app import app
+
+
+def test_mcp_scope_filtering_blocks_writes_when_read_only():
+    tools = [
+        SimpleNamespace(name="fhir_search_observation", metadata={"server": "fhir"}),
+        SimpleNamespace(name="create_fhir_observation", metadata={"server": "fhir"}),
+        SimpleNamespace(name="post_fhir_medication", metadata={"server": "fhir"}),
+        SimpleNamespace(name="ow_get_daily_summary", metadata={"server": "open_wearables"}),
+    ]
+    ro = filter_mcp_tools(tools, allow_fhir_writes=False)
+    assert [t.name for t in ro["fhir"]] == ["fhir_search_observation"]
+    assert [t.name for t in ro["open_wearables"]] == ["ow_get_daily_summary"]
+
+    rw = filter_mcp_tools(tools, allow_fhir_writes=True)
+    assert len(rw["fhir"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_nemo_emergency_short_circuit_india_and_us():
+    res_in = await run_clinical_graph(
+        query="Dad is having severe chest pain right now",
+        patient_name="Ramesh",
+        current_bp="160/100",
+        region="IN",
+    )
+    assert res_in is not None
+    assert res_in["safety_status"] == "emergency_escalate"
+    assert res_in["emergency_number"] == "108"
+    assert "108" in res_in["answer"]
+
+    res_us = await run_clinical_graph(
+        query="Mom cannot breathe",
+        patient_name="Lakshmi",
+        current_bp="140/90",
+        region="US",
+    )
+    assert res_us is not None
+    assert res_us["emergency_number"] == "911"
+
+
+def test_jevgate_rejects_clinical_facts_allows_preferences():
+    subj = "subject:test-jevgate"
+    stored_clinical = store_patient_memory(
+        subj,
+        "Patient was diagnosed with diabetes, HbA1c 8.1 and prescribed Metformin 500mg",
+        "Recorded HbA1c 8.1 mg/dL and Metformin 500mg",
+    )
+    assert stored_clinical is False
+
+    stored_pref = store_patient_memory(
+        subj,
+        "Please reply in simple Hindi and remind me after breakfast",
+        "Sure, I will use simple Hindi and set morning reminders after breakfast.",
+    )
+    assert stored_pref is True
+    recalled = recall_patient_memories(subj, "language preference")
+    assert any("Hindi" in m for m in recalled)
+
+
+def test_confirm_fhir_write_requires_approval_and_commits():
+    client = TestClient(app)
+    r_denied = client.post(
+        "/api/v1/ai/confirm-fhir-write",
+        json={"resource_type": "Observation", "subject_id": "dad", "approved": False},
+    )
+    assert r_denied.status_code == 403
+
+    r_ok = client.post(
+        "/api/v1/ai/confirm-fhir-write",
+        json={
+            "resource_type": "Observation",
+            "subject_id": "dad",
+            "approved": True,
+            "resource_payload": {"status": "final", "valueString": "BP 120/80 mmHg"},
+        },
+    )
+    assert r_ok.status_code == 201
+    assert r_ok.json()["data"]["committed"] is True

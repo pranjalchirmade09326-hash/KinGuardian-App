@@ -13,6 +13,7 @@ import { Sparkles, Send, X, FileText } from 'lucide-react-native';
 import { formatAIResponse } from '../utils/aiFormatter';
 import { apiClient } from '../services/api-client/client';
 import { AppContext } from '../store/AppContext';
+import { A2UIMessage, A2UISurfaceRenderer } from './A2UISurfaceRenderer';
 
 interface ChatMessage {
   id: string;
@@ -22,6 +23,7 @@ interface ChatMessage {
   timestamp: string;
   citations?: string[];
   suggestedFollowUps?: string[];
+  a2uiMessages?: A2UIMessage[];
 }
 
 interface AskKinGuardianModalProps {
@@ -143,7 +145,10 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
           text: formatted.answer,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           citations: formatted.citations,
-          suggestedFollowUps: formatted.suggestedFollowUps
+          suggestedFollowUps: formatted.suggestedFollowUps,
+          a2uiMessages: Array.isArray(rawResult?.a2ui_messages)
+            ? rawResult.a2ui_messages
+            : undefined
         };
 
         setMessages((prev) => [...prev, aiMsg]);
@@ -238,6 +243,10 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
                 >
                   {displayText}
                 </Text>
+
+                {isAi && m.a2uiMessages && m.a2uiMessages.length > 0 && (
+                  <A2UISurfaceRenderer messages={m.a2uiMessages} compact />
+                )}
 
                 {/* Citations */}
                 {isAi && displayCitations && displayCitations.length > 0 && (

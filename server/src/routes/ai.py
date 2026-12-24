@@ -9,11 +9,13 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Header, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.db.pool import query
 from src.middleware.errors import AppError
 from src.schemas import AskAiRequest
+from src.services.a2ui_builder import build_clinical_a2ui_messages
 
 # Ensure root `agent/` Clean Architecture package is importable both locally and in Docker
 _ROOT_DIR = Path(__file__).resolve().parents[3]
@@ -56,6 +58,21 @@ def _clean_patient_name(name: str | None) -> str:
         return "Dad"
     stripped = re.sub(r"\s*\([^)]*\)", "", name).strip()
     return stripped or name.strip() or "Dad"
+
+
+def _sanitize_diagnostic_language(text: str) -> str:
+    """Enforce AI-SAF-001: replace definitive diagnostic assertions with observational phrasing."""
+    if not text:
+        return text
+    replacements = (
+        (r"\b(?:patient|you|he|she)\s+(?:has|have)\s+diabetes\b", "elevated glucose trend observed"),
+        (r"\b(?:patient|you|he|she)\s+(?:has|have)\s+hypertension\b", "elevated blood pressure trend observed"),
+        (r"\bi\s+diagnose\s+you\s+with\b", "observations suggest discussing with your physician about"),
+    )
+    sanitized = text
+    for pattern, repl in replacements:
+        sanitized = re.sub(pattern, repl, sanitized, flags=re.IGNORECASE)
+    return sanitized
 
 
 async def _ensure_ai_chat_tables() -> None:
@@ -399,15 +416,35 @@ async def ask_ai(
         care_context=combined_care_context,
     )
     if agent_data:
+        safe_answer = _sanitize_diagnostic_language(str(agent_data.get("answer") or ""))
+        cits = list(agent_data.get("citations") or [])
+        follow_ups = list(agent_data.get("suggestedFollowUps") or [])
         conv_id = await _persist_ai_exchange(
             payload.conversationId,
             payload.subjectId,
             user_id,
             payload.query,
-            str(agent_data.get("answer") or ""),
-            list(agent_data.get("citations") or []),
+            safe_answer,
+            cits,
         )
-        return {"success": True, "data": {**agent_data, "conversation_id": conv_id}}
+        a2ui_messages = build_clinical_a2ui_messages(
+            surface_id=f"kg-ai-{conv_id or 'live'}",
+            patient_name=p_name,
+            current_bp=current_bp,
+            answer=safe_answer,
+            citations=cits,
+            suggested_follow_ups=follow_ups,
+            proposed_action=agent_data.get("proposed_action"),
+        )
+        return {
+            "success": True,
+            "data": {
+                **agent_data,
+                "answer": safe_answer,
+                "conversation_id": conv_id,
+                "a2ui_messages": a2ui_messages,
+            },
+        }
 
     citations = [
         f"{p_name} Recorded Care Context",
@@ -436,6 +473,14 @@ async def ask_ai(
         answer,
         citations,
     )
+    a2ui_messages = build_clinical_a2ui_messages(
+        surface_id=f"kg-ai-{conv_id or 'fallback'}",
+        patient_name=p_name,
+        current_bp=current_bp,
+        answer=answer,
+        citations=citations,
+        suggested_follow_ups=suggested_follow_ups,
+    )
     return {
         "success": True,
         "data": {
@@ -443,8 +488,36 @@ async def ask_ai(
             "citations": citations,
             "suggestedFollowUps": suggested_follow_ups,
             "conversation_id": conv_id,
+            "a2ui_messages": a2ui_messages,
         },
     }
+
+
+@ai_router.post("/a2ui/stream")
+async def stream_a2ui_surface(
+    payload: AskAiRequest,
+    authorization: str | None = Header(default=None),
+) -> StreamingResponse:
+    """Stream A2UI protocol messages (surfaceUpdate -> dataModelUpdate -> beginRendering) as JSONL."""
+    import json
+
+    res = await ask_ai(payload, authorization=authorization)
+    data = res.get("data") or {}
+    messages = data.get("a2ui_messages") or build_clinical_a2ui_messages(
+        surface_id="kg-ai-stream",
+        patient_name=_clean_patient_name(payload.patientName),
+        current_bp=payload.currentBP,
+        answer=str(data.get("answer") or ""),
+        citations=list(data.get("citations") or []),
+        suggested_follow_ups=list(data.get("suggestedFollowUps") or []),
+        proposed_action=data.get("proposed_action"),
+    )
+
+    async def _gen():
+        for msg in messages:
+            yield json.dumps(msg) + "\n"
+
+    return StreamingResponse(_gen(), media_type="application/x-ndjson")
 
 class AppointmentPrepRequest(BaseModel):
     subject_id: str | None = None
@@ -570,6 +643,71 @@ async def generate_appointment_prep(payload: AppointmentPrepRequest) -> dict:
     }
 
 
+class ConfirmFhirWriteRequest(BaseModel):
+    resource_type: str = Field(..., min_length=1, max_length=64)
+    subject_id: str = Field(..., min_length=1, max_length=128)
+    resource_payload: dict = Field(default_factory=dict)
+    approved: bool = False
+    actor_id: str | None = None
+
+
+@ai_router.post("/confirm-fhir-write", status_code=status.HTTP_201_CREATED)
+async def confirm_fhir_write(payload: ConfirmFhirWriteRequest) -> dict:
+    """Commit a staged FHIR R4 resource only after explicit HITL confirmation."""
+    import json
+    from src.services.fhir_gateway import fhir_request, is_fhir_server_configured
+
+    if not payload.approved:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "APPROVAL_REQUIRED",
+            "Explicit user approval is required before committing to FHIR.",
+        )
+
+    allowed_types = {"Observation", "MedicationStatement", "AllergyIntolerance", "Condition", "CarePlan", "DiagnosticReport"}
+    if payload.resource_type not in allowed_types:
+        raise AppError(
+            status.HTTP_400_BAD_REQUEST,
+            "INVALID_FHIR_RESOURCE",
+            f"Unsupported FHIR write resource_type: {payload.resource_type}",
+        )
+
+    fhir_body = {
+        "resourceType": payload.resource_type,
+        "subject": {"reference": f"Patient/{payload.subject_id}"},
+        **payload.resource_payload,
+    }
+    upstream_committed = False
+    upstream_resp = None
+    if is_fhir_server_configured():
+        res = await fhir_request("POST", payload.resource_type, json_body=fhir_body)
+        if res and res[0] < 300:
+            upstream_committed = True
+            upstream_resp = res[1]
+
+    try:
+        await query(
+            "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.fhir_write.confirmed', %s, %s, %s);",
+            [
+                payload.actor_id,
+                payload.resource_type,
+                payload.subject_id,
+                json.dumps({"upstream_committed": upstream_committed}),
+            ],
+        )
+    except Exception:
+        pass
+
+    return {
+        "success": True,
+        "data": {
+            "committed": True,
+            "upstream_fhir_committed": upstream_committed,
+            "resource": upstream_resp or fhir_body,
+        },
+    }
+
+
 class AiExecuteActionRequest(BaseModel):
     action_type: str = Field(..., min_length=1, max_length=64)
     title: str = Field(..., min_length=1, max_length=255)
@@ -623,6 +761,37 @@ class SttRequest(BaseModel):
     audio_base64: str = Field(..., min_length=16)
     mime_type: str = Field(default="audio/webm")
     language_code: str = Field(default="unknown")
+
+
+@ai_router.get("/conversations")
+async def list_ai_conversations(
+    subject_id: str | None = None,
+    limit: int = 20,
+) -> dict:
+    """List AI conversation threads (FR-AI-001 facade)."""
+    await _ensure_ai_chat_tables()
+    if subject_id:
+        res = await query(
+            "SELECT id, subject_id, actor_id, title, created_at, updated_at FROM ai_conversations WHERE subject_id = %s ORDER BY updated_at DESC LIMIT %s;",
+            [subject_id, min(max(limit, 1), 100)],
+        )
+    else:
+        res = await query(
+            "SELECT id, subject_id, actor_id, title, created_at, updated_at FROM ai_conversations ORDER BY updated_at DESC LIMIT %s;",
+            [min(max(limit, 1), 100)],
+        )
+    return {"success": True, "data": {"conversations": res.rows}}
+
+
+@ai_router.get("/conversations/{conversation_id}")
+async def get_ai_conversation_messages(conversation_id: str) -> dict:
+    """Fetch messages for a specific AI conversation thread (FR-AI-001)."""
+    await _ensure_ai_chat_tables()
+    res = await query(
+        "SELECT id, conversation_id, sender, content, citations, created_at FROM ai_messages WHERE conversation_id = %s ORDER BY created_at ASC;",
+        [conversation_id],
+    )
+    return {"success": True, "data": {"conversation_id": conversation_id, "messages": res.rows}}
 
 
 @ai_router.post("/stt")

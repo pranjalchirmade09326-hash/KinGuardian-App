@@ -8,6 +8,7 @@ import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
 import { formatAIResponse, generateIntelligentHealthcareAnswer } from '../../src/utils/aiFormatter';
 import { apiClient } from '../../src/services/api-client/client';
+import { A2UIMessage, A2UISurfaceRenderer } from '../../src/components/A2UISurfaceRenderer';
 import {
   Sparkles,
   Mic,
@@ -31,6 +32,7 @@ interface ChatMessageItem {
   text: string;
   sources?: ChatSource[];
   suggestedActions?: string[];
+  a2uiMessages?: A2UIMessage[];
   proposedAction?: {
     action_type: string;
     title: string;
@@ -167,6 +169,7 @@ export default function CoordinatorAskRoute() {
         : formatted.answer,
       sources: aiSources,
       suggestedActions: formatted.suggestedFollowUps,
+      a2uiMessages: Array.isArray(rawResult?.a2ui_messages) ? rawResult.a2ui_messages : undefined,
       proposedAction: rawResult?.proposed_action
     };
 
@@ -378,6 +381,10 @@ export default function CoordinatorAskRoute() {
                     >
                       {isUser ? msg.text : formatAIResponse(msg.text).answer}
                     </Text>
+
+                    {!isUser && msg.a2uiMessages && msg.a2uiMessages.length > 0 && (
+                      <A2UISurfaceRenderer messages={msg.a2uiMessages} compact />
+                    )}
 
                     {!isUser && msg.proposedAction && (
                       <View className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">

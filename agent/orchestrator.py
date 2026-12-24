@@ -1,16 +1,12 @@
-"""Application layer: ClinicalAgentOrchestrator routing Sarvam AI & Gemini providers."""
+"""Application layer: ClinicalAgentOrchestrator backed by LangGraph + Guardrails + Mem0 + Langfuse."""
 
 from __future__ import annotations
 
-import asyncio
-
-from agent.domain.roles import clean_patient_name
-from agent.providers.gemini_provider import call_gemini_sync
-from agent.providers.sarvam_provider import call_sarvam_sync
+from agent.graph import run_clinical_graph
 
 
 class ClinicalAgentOrchestrator:
-    """Coordinates Indian-language Sarvam AI and Gemini clinical reasoning with fallback."""
+    """Coordinates LangGraph Supervisor-Worker AI reasoning with NeMo Guardrails, Mem0, and Langfuse."""
 
     @staticmethod
     async def run(
@@ -23,46 +19,12 @@ class ClinicalAgentOrchestrator:
         language: str = "en-IN",
         care_context: str | None = None,
     ) -> dict | None:
-        p_name = clean_patient_name(patient_name)
-        enriched_query = (
-            f"Patient Context:\n{care_context}\n\nQuestion: {query}"
-            if care_context and care_context.strip()
-            else query
+        return await run_clinical_graph(
+            query=query,
+            patient_name=patient_name,
+            current_bp=current_bp,
+            agent_role=agent_role,
+            provider=provider,
+            language=language,
+            care_context=care_context,
         )
-
-        if provider == "sarvam" or (provider == "auto" and language and language not in ("en", "en-IN", "auto")):
-            sarvam_result = await asyncio.to_thread(
-                call_sarvam_sync, enriched_query, p_name, current_bp, agent_role, language
-            )
-            if sarvam_result:
-                answer, model = sarvam_result
-                return {
-                    "answer": answer,
-                    "citations": [
-                        f"Sarvam AI India ({model} • {language})",
-                        f"{p_name} Telemetry Context (BP: {current_bp})",
-                    ],
-                    "suggestedFollowUps": [
-                        f"How is {p_name}'s blood pressure trending?",
-                        "Explain in simple Hindi",
-                    ],
-                }
-
-        gemini_result = await asyncio.to_thread(
-            call_gemini_sync, enriched_query, p_name, current_bp, agent_role, language
-        )
-        if gemini_result:
-            answer, model = gemini_result
-            return {
-                "answer": answer,
-                "citations": [
-                    f"Gemini Clinical Assistant ({model})",
-                    f"{p_name} Telemetry Context (BP: {current_bp})",
-                ],
-                "suggestedFollowUps": [
-                    f"How is {p_name}'s blood pressure trending?",
-                    "What should I ask the doctor?",
-                ],
-            }
-
-        return None

@@ -16,6 +16,7 @@ import { useRouter } from 'expo-router';
 import { Mic, Volume2, Sparkles, HelpCircle, Send } from 'lucide-react-native';
 import { formatAIResponse } from '../../src/utils/aiFormatter';
 import { apiClient } from '../../src/services/api-client/client';
+import { A2UIMessage, A2UISurfaceRenderer } from '../../src/components/A2UISurfaceRenderer';
 
 export default function ParentVoiceRoute() {
   const context = useContext(AppContext);
@@ -25,6 +26,7 @@ export default function ParentVoiceRoute() {
   const [transcript, setTranscript] = useState<string | null>(null);
   const [aiReply, setAiReply] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [a2uiMessages, setA2uiMessages] = useState<A2UIMessage[] | null>(null);
   const [typedQuery, setTypedQuery] = useState('');
   const mediaRecorderRef = useRef<any>(null);
   const mediaStreamRef = useRef<any>(null);
@@ -81,6 +83,7 @@ export default function ParentVoiceRoute() {
     setLoading(true);
     setTranscript(txt);
     setAiReply(null);
+    setA2uiMessages(null);
 
     let replyText = '';
     const matchedParent =
@@ -110,6 +113,9 @@ export default function ParentVoiceRoute() {
       if (jsonRes?.data) {
         if (jsonRes.data.conversation_id) {
           setConversationId(String(jsonRes.data.conversation_id));
+        }
+        if (Array.isArray(jsonRes.data.a2ui_messages)) {
+          setA2uiMessages(jsonRes.data.a2ui_messages);
         }
         const formatted = formatAIResponse(jsonRes.data);
         if (formatted.answer) replyText = formatted.answer;
@@ -357,6 +363,9 @@ export default function ParentVoiceRoute() {
                     <Text className="text-xs font-semibold text-neutral-700 leading-relaxed">
                       {aiReply}
                     </Text>
+                    {a2uiMessages && a2uiMessages.length > 0 && (
+                      <A2UISurfaceRenderer messages={a2uiMessages} compact />
+                    )}
                   </View>
                 )}
               </View>

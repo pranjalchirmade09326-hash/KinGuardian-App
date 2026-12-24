@@ -148,23 +148,25 @@ export default function CoordinatorProfileRoute() {
               <ChevronRight size={14} color="#8e8e93" />
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => setShowTrustModal(true)}
-              className="p-4 flex-row items-center justify-between active:bg-neutral-50"
-            >
-              <View className="flex-row items-center gap-3">
-                <Shield size={16} color="#34c759" />
-                <View>
-                  <Text className="text-xs font-bold text-neutral-800">
-                    Clinical Ingestion Trust Settings
-                  </Text>
-                  <Text className="text-[10px] text-neutral-400 font-semibold mt-0.5">
-                    Fuzzy logic limits: Spikes flagging configured
-                  </Text>
+            {__DEV__ && (
+              <TouchableOpacity
+                onPress={() => setShowTrustModal(true)}
+                className="p-4 flex-row items-center justify-between active:bg-neutral-50"
+              >
+                <View className="flex-row items-center gap-3">
+                  <Shield size={16} color="#34c759" />
+                  <View>
+                    <Text className="text-xs font-bold text-neutral-800">
+                      Clinical Ingestion Trust Settings
+                    </Text>
+                    <Text className="text-[10px] text-neutral-400 font-semibold mt-0.5">
+                      Fuzzy logic limits: Spikes flagging configured
+                    </Text>
+                  </View>
                 </View>
-              </View>
-              <ChevronRight size={14} color="#8e8e93" />
-            </TouchableOpacity>
+                <ChevronRight size={14} color="#8e8e93" />
+              </TouchableOpacity>
+            )}
           </View>
 
           {/* Sign Out Action */}
@@ -197,8 +199,8 @@ export default function CoordinatorProfileRoute() {
           onOpenAskAI={() => context.setAskAIOpen(true)}
         />
 
-        {/* Clinical Ingestion Trust Settings Modal */}
-        {showTrustModal && (
+        {/* Clinical Ingestion Trust Settings Modal (Dev Only) */}
+        {__DEV__ && showTrustModal && (
           <View
             style={{
               position: 'absolute',

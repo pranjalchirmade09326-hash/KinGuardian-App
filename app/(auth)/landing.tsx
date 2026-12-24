@@ -110,14 +110,15 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
   ];
 
   const brandLogos = [
+    'HL7 FHIR R4',
+    'OPEN WEARABLES',
     'APPLE HEALTH',
     'HEALTH CONNECT',
     'GARMIN',
-    'FITBIT',
     'OMRON BP',
-    'WHATSAPP',
-    'HL7 FHIR R4',
-    'GEMINI AI'
+    'SARVAM AI',
+    'GEMINI AI',
+    'WHATSAPP CLOUD'
   ];
 
   const bentoFeatures = [
@@ -279,6 +280,40 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
 
   return (
     <View style={{ flex: 1, width: '100%', minHeight: '100%', backgroundColor: colors.background }}>
+      {/* Top Executive Announcement Bar */}
+      <View
+        style={{
+          width: '100%',
+          backgroundColor: '#091326',
+          borderBottomWidth: 1,
+          borderBottomColor: 'rgba(59, 130, 246, 0.25)',
+          paddingVertical: 8,
+          paddingHorizontal: isMobile ? 12 : 32,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          flexWrap: 'wrap'
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 11.5,
+            fontWeight: '700',
+            color: '#cbd5e1',
+            letterSpacing: 0.3,
+            textAlign: 'center'
+          }}
+        >
+          HL7 FHIR R4 Interoperable • DPDP Rules Aligned • 24/7 Cross-Border Elder Care
+        </Text>
+        <TouchableOpacity onPress={() => router.push('/(auth)/security')}>
+          <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#60a5fa' }}>
+            Security Architecture →
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       {/* 1. Header (Floating Modern Glass Navbar) */}
       <View
         style={{
@@ -791,8 +826,33 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       marginLeft: 8
                     }}
                   >
-                    kinguardian-telemetry-console.cloud
+                    console.kinguardian.space • Family Care OS
                   </Text>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 999,
+                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ecfdf5',
+                      borderWidth: 1,
+                      borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#a7f3d0'
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 3,
+                        backgroundColor: '#10b981'
+                      }}
+                    />
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669' }}>
+                      LIVE SYNC
+                    </Text>
+                  </View>
                 </View>
 
                 {/* 4 Interactive Feature Switcher Tabs */}
@@ -1620,21 +1680,32 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                 flexWrap: 'wrap',
                 justifyContent: 'center',
                 alignItems: 'center',
-                gap: isMobile ? 18 : 36
+                gap: isMobile ? 10 : 14
               }}
             >
               {brandLogos.map((brand, bIdx) => (
-                <Text
+                <View
                   key={bIdx}
                   style={{
-                    fontSize: isMobile ? 13 : 14.5,
-                    fontWeight: '900',
-                    color: isDark ? '#475569' : '#94a3b8',
-                    letterSpacing: 2
+                    paddingHorizontal: 14,
+                    paddingVertical: 7,
+                    borderRadius: 999,
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#ffffff',
+                    borderWidth: 1,
+                    borderColor: colors.borderSubtle
                   }}
                 >
-                  {brand}
-                </Text>
+                  <Text
+                    style={{
+                      fontSize: isMobile ? 11.5 : 12.5,
+                      fontWeight: '800',
+                      color: isDark ? '#94a3b8' : '#475569',
+                      letterSpacing: 1.2
+                    }}
+                  >
+                    {brand}
+                  </Text>
+                </View>
               ))}
             </View>
           </View>
@@ -1672,11 +1743,14 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 16,
-                      padding: isMobile ? 16 : 20,
-                      borderRadius: 16,
-                      backgroundColor: colors.cardSecondary,
+                      padding: isMobile ? 18 : 22,
+                      borderRadius: 18,
+                      backgroundColor: colors.card,
                       borderWidth: 1,
-                      borderColor: colors.borderSubtle
+                      borderColor: colors.borderSubtle,
+                      shadowColor: '#000',
+                      shadowOpacity: isDark ? 0.25 : 0.04,
+                      shadowRadius: 12
                     }}
                   >
                     <View
@@ -1691,7 +1765,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
                     >
                       <Icon size={24} color={st.accent} />
                     </View>
-                    <View>
+                    <View style={{ flex: 1, flexShrink: 1 }}>
                       <Text style={{ fontSize: 28, fontWeight: '900', color: colors.text }}>
                         {st.value}
                       </Text>

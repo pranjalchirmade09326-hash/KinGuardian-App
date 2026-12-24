@@ -50,7 +50,7 @@ def call_gemini_sync(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             candidates = body.get("candidates") or []
             if not candidates:
