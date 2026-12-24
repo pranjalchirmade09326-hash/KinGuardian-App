@@ -280,40 +280,6 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
 
   return (
     <View style={{ flex: 1, width: '100%', minHeight: '100%', backgroundColor: colors.background }}>
-      {/* Top Executive Announcement Bar */}
-      <View
-        style={{
-          width: '100%',
-          backgroundColor: '#091326',
-          borderBottomWidth: 1,
-          borderBottomColor: 'rgba(59, 130, 246, 0.25)',
-          paddingVertical: 8,
-          paddingHorizontal: isMobile ? 12 : 32,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 10,
-          flexWrap: 'wrap'
-        }}
-      >
-        <Text
-          style={{
-            fontSize: 11.5,
-            fontWeight: '700',
-            color: '#cbd5e1',
-            letterSpacing: 0.3,
-            textAlign: 'center'
-          }}
-        >
-          HL7 FHIR R4 Interoperable • DPDP Rules Aligned • 24/7 Cross-Border Elder Care
-        </Text>
-        <TouchableOpacity onPress={() => router.push('/(auth)/security')}>
-          <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#60a5fa' }}>
-            Security Architecture →
-          </Text>
-        </TouchableOpacity>
-      </View>
-
       {/* 1. Header (Floating Modern Glass Navbar) */}
       <View
         style={{
