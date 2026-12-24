@@ -1,0 +1,21 @@
+id: daily-parent-checkin-pipeline
+namespace: kinguardian.pipelines
+description: Automated daily morning parent check-in & medication adherence orchestration
+
+triggers:
+  - id: morning_schedule
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 8 * * *"
+  - id: webhook_trigger
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: kinguardian-pipeline-key
+
+tasks:
+  - id: log_checkin_run
+    type: io.kestra.plugin.core.log.Log
+    message: "Triggering KinGuardian daily parent check-in & adherence pipeline"
+
+  - id: check_fhir_metadata
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://backend:4000/api/v1/fhir/metadata"
+    method: GET

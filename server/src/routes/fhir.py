@@ -13,6 +13,11 @@ from pydantic import BaseModel, Field
 
 from src.db.pool import query
 from src.middleware.errors import AppError
+from src.services.fhir_gateway import (
+    fhir_request,
+    get_fhir_metadata,
+    is_fhir_server_configured,
+)
 
 fhir_router = APIRouter(tags=["FHIR R4"])
 
@@ -36,9 +41,30 @@ def _fhir_response(data: dict, accept: Optional[str], code: int = 200) -> JSONRe
     return JSONResponse(content=data, status_code=code, media_type=media_type)
 
 
+async def _try_upstream_search(
+    resource_type: str,
+    patient_ref: str,
+    extra_params: Optional[dict[str, Any]] = None,
+) -> Optional[dict[str, Any]]:
+    """Query naveenraj-g/fhir-server when configured and return Bundle if non-empty."""
+    if not is_fhir_server_configured():
+        return None
+    params = {"patient": patient_ref, **(extra_params or {})}
+    res = await fhir_request("GET", resource_type, params=params)
+    if res and res[0] < 400:
+        body = res[1]
+        if body.get("resourceType") == "Bundle" and body.get("entry"):
+            body.setdefault("source_of_truth", "FHIR")
+            return body
+    return None
+
+
 @fhir_router.get("/metadata")
 async def fhir_capability_statement(accept: Optional[str] = Header(default=None)) -> JSONResponse:
     """FHIR R4 CapabilityStatement advertising supported clinical resources."""
+    upstream = await get_fhir_metadata()
+    if upstream and upstream.get("resourceType") == "CapabilityStatement":
+        return _fhir_response(upstream, accept)
     cap = {
         "resourceType": "CapabilityStatement",
         "status": "active",
@@ -83,6 +109,11 @@ async def get_fhir_patient(
     if not res.rows:
         raise AppError("Access denied.", status.HTTP_403_FORBIDDEN, "FORBIDDEN")
     row = res.rows[0]
+    fhir_pat_id = row.get("fhir_patient_id") or str(row["id"])
+    if is_fhir_server_configured():
+        up_get = await fhir_request("GET", f"Patient/{fhir_pat_id}")
+        if up_get and up_get[0] == 200 and up_get[1].get("resourceType") == "Patient":
+            return _fhir_response(up_get[1], accept)
     patient = {
         "resourceType": "Patient",
         "id": str(row["id"]),
@@ -232,6 +263,9 @@ async def search_fhir_observations(
 ) -> JSONResponse:
     """Return wearable snapshots as a FHIR R4 Bundle of Observation resources (LOINC coded)."""
     await _assert_fhir_access(patient, authorization, "Observation")
+    upstream_bundle = await _try_upstream_search("Observation", f"Patient/{patient}", {"_count": limit})
+    if upstream_bundle:
+        return _fhir_response(upstream_bundle, accept)
     res = await query(
         """
         SELECT * FROM wearable_snapshots
@@ -363,14 +397,21 @@ async def create_fhir_observation(
         """,
         ["fhir.observation.created", "wearable_snapshot", str(row["id"]), json.dumps({"bp": bp_str})],
     )
-    return _fhir_response(
-        {
-            "resourceType": "Observation",
-            "id": str(row["id"]),
-            "status": "final",
-            "subject": {"reference": f"Patient/{payload.subject_id}"},
-            "valueString": f"BP {bp_str} mmHg, HR {row.get('heart_rate', 72)} bpm",
+    obs_resource = {
+        "resourceType": "Observation",
+        "id": str(row["id"]),
+        "status": "final",
+        "code": {
+            "coding": [{"system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel"}],
+            "text": "Blood pressure & vitals",
         },
+        "subject": {"reference": f"Patient/{payload.subject_id}"},
+        "valueString": f"BP {bp_str} mmHg, HR {row.get('heart_rate', 72)} bpm",
+    }
+    if is_fhir_server_configured():
+        await fhir_request("POST", "Observation", json_body=obs_resource)
+    return _fhir_response(
+        obs_resource,
         accept,
         code=201,
     )
@@ -612,6 +653,9 @@ async def search_fhir_conditions(
 ) -> JSONResponse:
     """Return active clinical conditions directly from FHIR R4 without creating a duplicate KinGuardian source of truth (FHIR-003)."""
     await _assert_fhir_access(patient, authorization, "Condition")
+    upstream_bundle = await _try_upstream_search("Condition", f"Patient/{patient}")
+    if upstream_bundle:
+        return _fhir_response(upstream_bundle, accept)
     subj_res = await query("SELECT id, name, relationship FROM care_subjects WHERE id = %s LIMIT 1;", [str(patient)])
     if not subj_res.rows:
         raise AppError("FHIR Patient not found", status.HTTP_404_NOT_FOUND, "FHIR_NOT_FOUND")

@@ -1,0 +1,117 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    # image: ghcr.io/naveenraj-g/hms-server:latest  # use pre-built image instead
+    container_name: fhir-server
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # The validator is reached by service name on the shared network, and
+      # the profiles this app writes are the volume the validator reads.
+      FHIR_VALIDATION__JAVA_VALIDATOR__BASE_URL: http://fhir-validator:3500
+      FHIR_VALIDATION__JAVA_VALIDATOR__PROFILES_DIR: /profiles
+      # Serve every resource (the image's config.yaml lists only a subset).
+      ROUTES__ENABLED: '["all"]'
+    volumes:
+      - validator_profiles:/profiles
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    networks:
+      - bezs-net
+
+  db:
+    image: postgres:15-alpine
+    container_name: fhir-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-fhir-server}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-fhir-server}"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    networks:
+      - bezs-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: fhir-redis
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 5
+    networks:
+      - bezs-net
+
+  # HL7 FHIR validator (hapifhir/org.hl7.fhir.validator-wrapper) — see
+  # docker/fhir-validator/README.md and docs/fhir-validator-migration-report.md.
+  fhir-validator:
+    image: markiantorno/validator-wrapper:1.0.86@sha256:1d675602579cf2b0224cc17cfc2714b90d3bf27087c141abba198ef814eabc62
+    container_name: fhir-validator
+    restart: unless-stopped
+    # The JVM takes 79% of the container's memory, so a limit is required;
+    # one base R4 engine is about 1 GiB, a published guide on top 2.4-2.7 GiB.
+    mem_limit: 4g
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      # Our own (empty) preset list replaces the built-in one, which would
+      # preload several engines and fill the memory limit by itself.
+      VALIDATION_SERVICE_PRESETS_FILE_PATH: /config/presets.json
+      # Engines kept warm (about 1 GiB each): the one in use, one being built
+      # after a profile change, and one for checking a candidate profile. A
+      # session idle for the default 60 minutes is dropped and simply rebuilt
+      # by the next request, which always carries its whole context. (Do not
+      # set SESSION_CACHE_DURATION=-1: with 1.0.86 it rebuilds the engine on
+      # every request, about 3 s each.)
+      SESSION_CACHE_SIZE: "4"
+    volumes:
+      - ./docker/fhir-validator/presets.json:/config/presets.json:ro
+      # Downloaded packages (HL7 definitions, guides): without this the first
+      # validation after every container replacement downloads them again.
+      - fhir_validator_cache:/home/ktor/.fhir
+      - validator_profiles:/profiles
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3500/validator/version"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    networks:
+      - bezs-net
+
+volumes:
+  postgres_data:
+  redis_data:
+  fhir_validator_cache:
+  validator_profiles:
+
+networks:
+  bezs-net:
+    driver: bridge

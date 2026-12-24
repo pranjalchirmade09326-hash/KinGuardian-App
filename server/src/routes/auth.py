@@ -693,3 +693,11 @@ async def verify_family_access(
     """Verify coordinator belongs to family_id (AUTH-004)."""
     await assert_family_membership(session, family_id)
     return {"success": True, "data": {"family_id": family_id, "authorized": True}}
+
+
+@auth_router.get("/jwks")
+async def get_auth_jwks() -> dict[str, Any]:
+    """Expose RS256 JWKS for naveenraj-g/fhir-server token verification."""
+    from src.services.fhir_gateway import get_jwks
+
+    return get_jwks()

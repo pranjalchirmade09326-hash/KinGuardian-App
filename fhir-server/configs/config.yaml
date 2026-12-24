@@ -1,0 +1,334 @@
+# Application-behavior config for fhir-server. Checked into git — not a
+# secret, same spirit as alembic.ini. True per-environment secrets (DB/Redis
+# URLs, IAM JWKS/issuer) still live in .env, never here. Precedence, highest
+# first: real env var > .env > this file > field defaults — see
+# app/core/config.py's Settings.settings_customise_sources().
+#
+# The genuinely-caching setting (fhir_profile_cache) lives in the sibling
+# configs/cache.yaml instead — see that file's header comment. rate_limit
+# stays here even though it's also Redis-backed: it's not a cache (nothing
+# is being cached to avoid a re-fetch — it's a shared sliding-window
+# counter enforcing a request quota, same category as sessions, which also
+# use Redis without being a cache). The global `redis` switch below stays
+# here for the same reason: Redis isn't only used for caching, so whether
+# it's available at all is an infra-level decision, not a caching-feature one.
+
+app:
+  title: "FHIR Server"
+  version: "1.0.0"
+  # Gates only the interactive /docs and /redoc UIs. /openapi.json stays
+  # reachable regardless — it's the FastMCP contract, see CLAUDE.md's
+  # "OpenAPI Spec = MCP Contract".
+  docs_enabled: true
+
+cors:
+  # No CORSMiddleware is registered at all while this is false — this server
+  # has never had a browser-facing caller. Flip on and fill in allow_origins
+  # the moment one exists.
+  enabled: false
+  allow_origins: []
+  allow_credentials: false
+  allow_methods: ["*"]
+  allow_headers: ["*"]
+
+auth:
+  # Signature algorithms PyJWT accepts when verifying a token against the
+  # IAM's JWKS (IAM_JWKS_URL/IAM_ISSUER, in .env). Must match what the IAM
+  # actually signs with.
+  algorithms: [EdDSA, RS256]
+
+database:
+  # SQLAlchemy async engine pool sizing. Defaults match SQLAlchemy's own
+  # (pool_size/max_overflow) except pool_pre_ping, which we turn on so a
+  # connection Postgres/a proxy silently dropped is caught and replaced at
+  # checkout instead of surfacing as a mid-request error.
+  pool_size: 5
+  max_overflow: 10
+  pool_pre_ping: true
+  pool_recycle: 1800
+
+logging:
+  # MASTER SWITCH. false silences the app's logging — ours and every
+  # library's, errors and tracebacks included — whatever console/file say.
+  # Uvicorn's own native request line (coloured, plain text) still prints.
+  enabled: false
+
+  # Root log level. DEBUG turns on the per-layer flow logging that services and
+  # repositories emit; INFO keeps only business outcomes + the access log.
+  level: INFO
+
+  # Console line format: "json" (one JSON object per line — what log
+  # aggregators want) or "console" (flat, human-readable). Use console locally,
+  # json everywhere else. Files have their own format under file: below.
+  format: json
+
+  console:
+    # stdout handler on/off.
+    enabled: true
+
+  file:
+    # Per-level rotating log files.
+    enabled: false
+    # Folder (relative to the working directory unless absolute). In Docker,
+    # mount a volume here or the files vanish with the container.
+    path: ../logs/fhir-server
+    # One file per level, each holding ONLY that level: debug.log, info.log,
+    # warning.log, error.log (error also takes CRITICAL). A level's file only
+    # fills if logging.level above lets that level through — with level: INFO,
+    # debug.log stays empty.
+    levels: [debug, info, warning, error]
+    # TTL: files rotate at midnight; rotated files beyond this many days are
+    # deleted. Several uvicorn workers writing the same file can clash at
+    # rotation — run one process per log folder, or ship stdout instead.
+    retention_days: 7
+    # json | console
+    format: json
+
+  # ⚠️  PHI WARNING — LOCAL DEVELOPMENT ONLY, NEVER ENABLE IN PRODUCTION.
+  # This is a FHIR server. Turning this on logs full request payloads at DEBUG:
+  # patient names, addresses, birth dates, identifiers. The `redact` list below
+  # is a backstop for obvious secrets, NOT a PHI safeguard.
+  debug_payloads: false
+
+  # Any SQL statement slower than this emits a `db.slow_query` WARNING.
+  slow_query_ms: 500
+
+  # Log every SQL statement at DEBUG (very noisy — debugging only).
+  sql_echo: false
+
+  # Uvicorn's own per-request line:
+  #   INFO: 127.0.0.1:53412 - "GET /api/fhir/v1/patients/ HTTP/1.1" 200 OK
+  # app/middleware/access_log.py already logs every request with more detail
+  # (duration_ms, request_id, operation_id, actor), so leaving this on doubles
+  # each request line — set false to keep only ours. On the console it keeps
+  # Uvicorn's own coloured look (INFO:     127.0.0.1:1234 - "GET /x HTTP/1.1"
+  # 200 OK); in the log files it is a JSON line like everything else.
+  uvicorn_access: true
+
+  # Field names masked by log_payload(), matched case-insensitively at any
+  # nesting depth, even when debug_payloads is on.
+  redact:
+    - authorization
+    - token
+    - password
+    - secret
+
+redis:
+  # Global switch — not a caching-feature setting, see header comment above.
+  # false forces every Redis-backed dependent (rate_limit.backend here,
+  # fhir_profile_cache.backend in configs/cache.yaml) to its non-Redis
+  # fallback, regardless of what's written under that dependent. true
+  # (default) defers to each dependent's own backend setting instead.
+  enabled: true
+
+rate_limit:
+  # redis | memory — only takes effect while redis.enabled above is true;
+  # forced to "memory" otherwise.
+  backend: redis
+  read_limit: 400
+  write_limit: 80
+  window_seconds: 60
+
+pagination:
+  # Defaults for the shared ListParams dependency (app/core/pagination.py)
+  # used by the eight JWT/RBAC-rolled-out resources' list endpoints —
+  # Patient, Practitioner, Organization, Location, HealthcareService,
+  # PractitionerRole, Schedule, Slot. The other ~27 resources still declare
+  # limit/offset inline per-route and are unaffected by this block.
+  default_limit: 50
+  max_limit: 200
+
+fhir_validation:
+  # MASTER SWITCH. false skips validation entirely — every resource is
+  # accepted and stored as sent. Only turn off deliberately.
+  enabled: true
+  # native | java_validator — see app/core/config.py's FhirValidationConfig
+  # and docs/structure-definitions/12-three-layer-validation-architecture.md.
+  # "native" is this project's own fhir.schema.json structural check
+  # (no invariants). "java_validator" delegates to the HL7 FHIR
+  # validator sidecar (docker/fhir-validator/) instead, which also enforces real
+  # invariants (org-1/org-2/org-3) — opt in once that container is running.
+  backend: java_validator
+  # Global, deploy-time choice of which country-layer profile to apply on
+  # top of base R4 — e.g. "IN". null/omitted means base R4 only. One
+  # deployment serves one country (same model as a single-hospital rollout
+  # or a single-country SaaS deployment) — not resolved per-request/tenant;
+  # see app/fhir/validation/dispatch.py's module docstring for why. Only
+  # takes effect for a resource_type that has a
+  # scripts/data/profiling/resources/<resource_type>/country_<code>.json file — falls
+  # back to base R4 for any resource_type that doesn't yet (today,
+  # Organization and Location each have one).
+  country: IN
+  # This deployment's own public base URL for canonical URLs it mints
+  # itself — country/organization profile URLs
+  # (app/fhir/validation/dispatch.py's _COUNTRY_PROFILE_URL/
+  # _ORGANIZATION_PROFILE_URL) are built as
+  # f"{canonical_base_url}/fhir/StructureDefinition/...". Change this if
+  # this server is ever hosted under a different domain — not the same
+  # thing as java_validator.base_url below (that's where to *reach* the
+  # sidecar, not what domain our own canonical URLs live under).
+  canonical_base_url: https://fhir-server.dev
+  java_validator:
+    # HL7's validator wrapper (hapifhir/org.hl7.fhir.validator-wrapper) in
+    # Docker — see docker/fhir-validator/README.md. Host-mapped port from
+    # docker-compose.dev.yml (API on the host, validator in Docker). Override
+    # via FHIR_VALIDATION__JAVA_VALIDATOR__BASE_URL=http://fhir-validator:3500
+    # for the fully-containerized stacks, where it is reached by service name.
+    base_url: http://localhost:3500
+    # A cold engine takes 12-28 s to load; a warm validation is milliseconds.
+    timeout_seconds: 120
+    # Budget for just reaching the sidecar — a dead host fails over after this
+    # instead of waiting out timeout_seconds on every request.
+    connect_timeout_seconds: 3
+    # If the sidecar is unreachable, times out or answers 5xx, validate with
+    # the native structural validator instead (NO invariants, NO country/org
+    # profile — weaker than java_validator, logged as a WARNING each time).
+    # false: that situation returns 503 instead. Either way, a resource the
+    # sidecar actually validated and rejected is a normal 422 — never a
+    # fallback trigger.
+    fallback_to_native: true
+    fhir_version: 4.0.1
+    # Terminology server the validator checks codes against. The public
+    # tx.fhir.org is NOT for production (no availability guarantee, logs the
+    # codes it is sent): use your own FHIR terminology server there. null
+    # turns code checking off (your own ValueSets are still enforced).
+    tx_server: http://tx.fhir.org/r4
+    # The same server's FHIR R5 address, used for the resources served in R5
+    # (app/fhir/versions.py: ChargeItemDefinition). Omitted / null: derived from
+    # tx_server by replacing a trailing /r4 with /r5.
+    # tx_server_r5: http://tx.fhir.org/r5
+    # true: a wrong display text on a valid code is a warning, not a 422.
+    display_warnings: true
+    # Where the app writes country/organization profiles, and where the
+    # validator container sees the same folder (docker-compose.dev.yml bind
+    # mounts one onto the other).
+    profiles_dir: data/validator-profiles
+    validator_profiles_dir: /profiles
+
+terminology:
+  # embedded | remote — see app/core/config.py's TerminologyConfig and
+  # app/terminology/dispatch.py. "embedded" (the default) runs
+  # TerminologyService in-process against this app's own Postgres.
+  # "remote" forwards every call to a standalone terminology deployment's
+  # own /api/v1/terminology routes instead — flip this the day terminology
+  # is actually extracted into its own service; no code changes needed at
+  # any call site.
+  backend: embedded
+  remote:
+    base_url: http://localhost:8000
+    timeout_seconds: 30
+
+routes:
+  # Which routers get mounted at startup — see CLAUDE.md's
+  # "Enabling/Disabling Resources" section. Not listed = not mounted.
+  #
+  # Organization/Location/HealthcareService are mounted together under one
+  # shared /api/fhir/v1 prefix via discover_routers()/mount_routers() —
+  # every other resource was deleted to rebuild from scratch, one at a
+  # time, against the now-settled tenant_id/coding-list conventions.
+  #
+  # terminology and fhir_validate are each mounted in app/main.py directly
+  # instead, under their OWN distinct prefix (/api/v1/terminology,
+  # /api/v1/validate) — this same list just gates whether each one is
+  # included at all, same as any other entry here. fhir_profile is mounted
+  # through the shared /api/fhir/v1 mechanism like every other resource
+  # (it manages real FHIR StructureDefinition documents), so it lives at
+  # /api/fhir/v1/fhir-profiles, not its own prefix.
+  enabled:
+    - activity_definition
+    - allergy_intolerance
+    - appointment
+    - appointment_response
+    - care_plan
+    - care_team
+    - clinical_impression
+    - condition
+    - consent
+    - detected_issue
+    - device
+    - substance
+    - provenance
+    - composition
+    - list_resource
+    - audit_event
+    - coverage
+    - coverage_eligibility_request
+    - coverage_eligibility_response
+    - claim
+    - claim_response
+    - account
+    - charge_item
+    - charge_item_definition
+    - invoice
+    - insurance_plan
+    - explanation_of_benefit
+    - payment_notice
+    - payment_reconciliation
+    - imaging_study
+    - media
+    - device_request
+    - device_use_statement
+    - device_metric
+    - basic
+    - linkage
+    - contract
+    - document_manifest
+    - nutrition_order
+    - request_group
+    - supply_request
+    - supply_delivery
+    - adverse_event
+    - vision_prescription
+    - body_structure
+    - person
+    - organization_affiliation
+    - library
+    - research_study
+    - research_subject
+    - subscription
+    - message_header
+    - diagnostic_report
+    - document_reference
+    - encounter
+    - endpoint
+    - episode_of_care
+    - flag
+    - group
+    - immunization
+    - immunization_evaluation
+    - immunization_recommendation
+    - organization
+    - location
+    - measure
+    - measure_report
+    - medication
+    - medication_administration
+    - medication_dispense
+    - medication_knowledge
+    - medication_request
+    - medication_statement
+    - observation
+    - observation_definition
+    - healthcare_service
+    - patient
+    - plan_definition
+    - practitioner
+    - practitioner_role
+    - procedure
+    - questionnaire
+    - questionnaire_response
+    - related_person
+    - risk_assessment
+    - schedule
+    - service_request
+    - slot
+    - specimen
+    - specimen_definition
+    - task
+    - goal
+    - communication
+    - communication_request
+    - family_member_history
+    - terminology
+    - fhir_profile
+    - fhir_validate

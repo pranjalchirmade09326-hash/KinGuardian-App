@@ -1,0 +1,29 @@
+id: wearables-to-fhir-sync
+namespace: kinguardian.pipelines
+description: Sync normalized wearable telemetry from Open Wearables to KinGuardian & FHIR R4
+
+inputs:
+  - id: subject_id
+    type: STRING
+    defaults: "dad"
+  - id: provider
+    type: STRING
+    defaults: "open_wearables"
+
+triggers:
+  - id: webhook_trigger
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: kinguardian-pipeline-key
+  - id: hourly_sync
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 * * * *"
+
+tasks:
+  - id: log_pipeline_start
+    type: io.kestra.plugin.core.log.Log
+    message: "Running wearables-to-fhir-sync for subject={{ trigger.body.subject_id ?? inputs.subject_id }}"
+
+  - id: check_backend_health
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://backend:4000/health"
+    method: GET

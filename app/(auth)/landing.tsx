@@ -1600,9 +1600,7 @@ h1{font-size:24px;margin:8px 0 4px}h2{font-size:14px;text-transform:uppercase;co
             paddingHorizontal: isMobile ? 16 : isTablet ? 32 : 56
           }}
         >
-          <View
-            style={{ width: '100%', alignSelf: 'center', alignItems: 'center' }}
-          >
+          <View style={{ width: '100%', alignSelf: 'center', alignItems: 'center' }}>
             <Text
               style={{
                 fontSize: 11,

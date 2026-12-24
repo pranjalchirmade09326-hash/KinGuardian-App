@@ -1,5 +1,6 @@
-import { useContext, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import { useContext, useRef, useState } from 'react';
+import { Platform, View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { AppContext } from '../../src/store/AppContext';
 import { BottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
@@ -45,7 +46,10 @@ export default function CoordinatorAskRoute() {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<any>(null);
+  const speechRecRef = useRef<any>(null);
   const [expandedMessageId, setExpandedMessageId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([
     {
@@ -168,6 +172,147 @@ export default function CoordinatorAskRoute() {
 
     setLoading(false);
     setMessages((prev) => [...prev, aiMsg]);
+  };
+
+  const handleVoicePress = async () => {
+    if (loading) return;
+    if (recording) {
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+        speechRecRef.current?.stop?.();
+      } catch {
+        // ignore stop errors
+      }
+      setRecording(false);
+      return;
+    }
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const win = window as any;
+      if (win.navigator?.mediaDevices?.getUserMedia && typeof win.MediaRecorder !== 'undefined') {
+        try {
+          const stream = await win.navigator.mediaDevices.getUserMedia({ audio: true });
+          const chunks: any[] = [];
+          const recorder = new win.MediaRecorder(stream);
+          mediaRecorderRef.current = recorder;
+          recorder.ondataavailable = (e: any) => {
+            if (e.data && e.data.size > 0) chunks.push(e.data);
+          };
+          recorder.onstop = () => {
+            stream.getTracks().forEach((t: any) => t.stop());
+            setRecording(false);
+            const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+            const reader = new FileReader();
+            reader.onloadend = async () => {
+              const b64 = String(reader.result || '').split(',')[1];
+              if (!b64) return;
+              try {
+                const stt = await apiClient.ai.stt({
+                  audio_base64: b64,
+                  mime_type: recorder.mimeType || 'audio/webm'
+                });
+                const spoken = stt?.data?.transcript?.trim();
+                if (spoken) handleAsk(spoken);
+                else context.showToast('Could not hear clearly. Please try again.');
+              } catch {
+                context.showToast('Voice transcription unavailable right now.');
+              }
+            };
+            reader.readAsDataURL(blob);
+          };
+          setRecording(true);
+          context.showToast('Listening... Tap Voice again to stop.');
+          recorder.start();
+          return;
+        } catch {
+          // fall through to Web Speech API
+        }
+      }
+
+      const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+      if (SpeechRec) {
+        const recognition = new SpeechRec();
+        recognition.lang = 'en-IN';
+        recognition.interimResults = false;
+        speechRecRef.current = recognition;
+        recognition.onresult = (event: any) => {
+          const spoken = event?.results?.[0]?.[0]?.transcript?.trim();
+          setRecording(false);
+          if (spoken) handleAsk(spoken);
+        };
+        recognition.onerror = () => {
+          setRecording(false);
+          context.showToast('Microphone unavailable. Please type your question.');
+        };
+        setRecording(true);
+        recognition.start();
+        return;
+      }
+    }
+
+    context.showToast('Microphone permission is required for voice input.');
+  };
+
+  const handleCameraPress = async () => {
+    if (loading) return;
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        context.showToast('Camera permission denied.');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.7
+      });
+      if (!res.canceled && res.assets?.[0]) {
+        const asset = res.assets[0];
+        const fileLabel = asset.fileName || 'captured_medical_photo.jpg';
+        context.showToast(`Captured ${fileLabel}`);
+        handleAsk(
+          `Please review this captured medical photo (${fileLabel}) and tell me what key details I should check for ${context.primaryParentName}.`
+        );
+      }
+    } catch {
+      context.showToast('Camera is unavailable on this device.');
+    }
+  };
+
+  const handleAttachPress = async () => {
+    if (loading) return;
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.pdf,.png,.jpg,.jpeg,.txt,.csv';
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        context.showToast(`Attached ${file.name}`);
+        handleAsk(
+          `I attached "${file.name}". Based on ${context.primaryParentName}'s care records, what should I review or ask the doctor about this report?`
+        );
+      };
+      input.click();
+      return;
+    }
+
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.7
+      });
+      if (!res.canceled && res.assets?.[0]) {
+        const fileLabel = res.assets[0].fileName || 'attached_report.jpg';
+        context.showToast(`Attached ${fileLabel}`);
+        handleAsk(
+          `I attached "${fileLabel}". Based on ${context.primaryParentName}'s care records, what should I review or ask the doctor?`
+        );
+      }
+    } catch {
+      context.showToast('Unable to open file picker.');
+    }
   };
 
   const quickPrompts = [
@@ -435,17 +580,34 @@ export default function CoordinatorAskRoute() {
 
             {/* Bottom Actions grid */}
             <View className="flex-row justify-around gap-2.5 pt-1">
-              <TouchableOpacity className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95">
-                <Mic size={14} color="#8e8e93" />
-                <Text className="text-[10px] font-bold text-neutral-600 uppercase">Voice</Text>
+              <TouchableOpacity
+                onPress={handleVoicePress}
+                className={`flex-row items-center gap-1.5 px-4 py-2.5 border rounded-xl active:scale-95 ${
+                  recording ? 'bg-red-50 border-red-200' : 'bg-neutral-50 border-neutral-100'
+                }`}
+              >
+                <Mic size={14} color={recording ? '#dc2626' : '#8e8e93'} />
+                <Text
+                  className={`text-[10px] font-bold uppercase ${
+                    recording ? 'text-red-600' : 'text-neutral-600'
+                  }`}
+                >
+                  {recording ? 'Stop' : 'Voice'}
+                </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95">
+              <TouchableOpacity
+                onPress={handleCameraPress}
+                className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95"
+              >
                 <Camera size={14} color="#8e8e93" />
                 <Text className="text-[10px] font-bold text-neutral-600 uppercase">Camera</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95">
+              <TouchableOpacity
+                onPress={handleAttachPress}
+                className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95"
+              >
                 <Paperclip size={14} color="#8e8e93" />
                 <Text className="text-[10px] font-bold text-neutral-600 uppercase">Attach</Text>
               </TouchableOpacity>
