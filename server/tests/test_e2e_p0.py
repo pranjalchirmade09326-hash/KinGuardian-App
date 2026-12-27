@@ -102,10 +102,6 @@ async def test_E2E_001_full_cross_side_journey(
 
 @pytest.mark.p0
 @pytest.mark.e2e
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-013: consents table has granted_at not created_at; POST /ai/ask fails at ai.py:207 with UndefinedColumn",
-)
 async def test_E2E_002_wearable_to_guardian_moment_e2e(
     client, db, seeded_family, make_token
 ):

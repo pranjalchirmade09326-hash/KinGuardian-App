@@ -2,18 +2,32 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
+import os
 import re
 import sys
-from datetime import datetime
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Optional
 
-from fastapi import APIRouter, Header, status
+import httpx
+from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.db.pool import query
 from src.middleware.errors import AppError
+from src.routes.auth import assert_family_membership, require_authenticated_session
+from src.routes.care import (
+    _ensure_appointments_table,
+    _ensure_insights_table,
+    _ensure_memberships_table,
+    _sweep_expired_consents,
+)
+from src.routes.documents import _ensure_document_references_table
 from src.schemas import AskAiRequest
 from src.services.a2ui_builder import build_clinical_a2ui_messages
 
@@ -21,6 +35,35 @@ from src.services.a2ui_builder import build_clinical_a2ui_messages
 _ROOT_DIR = Path(__file__).resolve().parents[3]
 if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
+
+try:
+    from agent.guardrails.nemo_adapter import check_emergency_red_flag  # noqa: E402
+except ModuleNotFoundError:
+    def check_emergency_red_flag(query_text: str, region: str = "IN") -> Optional[dict[str, str]]:
+        q_low = (query_text or "").lower()
+        patterns = (
+            "chest pain",
+            "heart attack",
+            "can't breathe",
+            "cannot breathe",
+            "difficulty breathing",
+            "unconscious",
+            "not responding",
+            "stroke",
+            "severe bleeding",
+            "suicidal",
+        )
+        if any(pat in q_low for pat in patterns):
+            num = {"IN": "108", "US": "911", "UK": "999", "EU": "112"}.get(region.upper(), "108")
+            return {
+                "emergency_number": num,
+                "region": region.upper(),
+                "message": (
+                    f"URGENT SAFETY ALERT: These symptoms may require immediate emergency care. "
+                    f"Please call {num} (or local emergency services) right away and notify your family coordinator."
+                ),
+            }
+        return None
 
 try:
     from agent.orchestrator import ClinicalAgentOrchestrator  # noqa: E402
@@ -49,8 +92,213 @@ except ModuleNotFoundError:
                 "language": language,
             }
 
-ai_router = APIRouter(tags=["AI"])
-logger = logging.getLogger(__name__)
+ai_router = APIRouter(
+    tags=["AI"],
+    dependencies=[Depends(require_authenticated_session)],
+)
+logger = logging.getLogger("kinguardian.routes.ai")
+
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _parse_subject_uuid(value: Optional[str], field_name: str = "subject_id") -> str:
+    raw = (value or "").strip()
+    if not _UUID_RE.match(raw):
+        raise AppError(
+            status.HTTP_400_BAD_REQUEST,
+            "INVALID_SUBJECT_ID",
+            f"Valid UUID {field_name} is required.",
+        )
+    return str(uuid.UUID(raw))
+
+
+def _consent_grants_scope(raw_scope: Any, required_scope: str) -> bool:
+    if isinstance(raw_scope, str) and raw_scope.strip().startswith("{"):
+        try:
+            raw_scope = json.loads(raw_scope)
+        except ValueError:
+            raw_scope = str(raw_scope)
+    if isinstance(raw_scope, dict):
+        if required_scope == "tasks":
+            return bool(raw_scope.get("tasks") or raw_scope.get("full_care") or raw_scope.get("all"))
+        return bool(
+            raw_scope.get("vitals")
+            or raw_scope.get("summary")
+            or raw_scope.get("medications")
+            or raw_scope.get("documents")
+            or raw_scope.get("appointments")
+            or raw_scope.get("checkins")
+            or raw_scope.get("full_care")
+            or raw_scope.get("all")
+        )
+    s = str(raw_scope or "").strip().lower()
+    if not s:
+        return False
+    if s in ("full_care", "full_access", "parent_care_circle", "all"):
+        return True
+    if required_scope == "tasks":
+        return "task" in s
+    return any(tok in s for tok in ("vital", "summary", "bp", "med", "doc", "appt", "appointment"))
+
+
+async def _is_parent_self_subject(session: dict[str, Any], subj: dict[str, Any]) -> bool:
+    if str(session.get("role") or "").lower() != "parent":
+        return False
+    user_id = str(session.get("sub") or "")
+    subj_phone = re.sub(r"\D+", "", str(subj.get("phone") or ""))
+    if not user_id or not subj_phone:
+        return False
+    u_res = await query("SELECT phone FROM users WHERE id = %s LIMIT 1;", [user_id])
+    if not u_res.rows:
+        return False
+    user_phone = re.sub(r"\D+", "", str(u_res.rows[0].get("phone") or ""))
+    return bool(user_phone and user_phone == subj_phone)
+
+
+async def _has_active_subject_consent(
+    subject_id: str,
+    user_id: str,
+    required_scope: str,
+) -> bool:
+    await _ensure_memberships_table()
+    await _sweep_expired_consents(subject_id)
+    c_res = await query(
+        """
+        SELECT id, grantee_user_id, scope, status, revoked_at, expires_at
+        FROM consents
+        WHERE subject_id = %s
+        ORDER BY granted_at DESC;
+        """,
+        [subject_id],
+    )
+    now_dt = datetime.now(timezone.utc)
+    for cr in c_res.rows:
+        if cr.get("revoked_at") is not None or cr.get("status") != "active":
+            continue
+        exp = cr.get("expires_at")
+        if exp is not None:
+            exp_dt = exp if isinstance(exp, datetime) else datetime.fromisoformat(str(exp))
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if exp_dt <= now_dt:
+                continue
+        grantee_id = cr.get("grantee_user_id")
+        if grantee_id is not None and str(grantee_id) != user_id:
+            continue
+        if _consent_grants_scope(cr.get("scope"), required_scope):
+            return True
+    return False
+
+
+async def _authorize_requested_subject(
+    session: dict[str, Any],
+    subject_id: Optional[str],
+    *,
+    field_name: str = "subject_id",
+    allow_limited_on_missing_consent: bool = False,
+    required_scope: str = "clinical",
+) -> dict[str, Any]:
+    """Validate UUID subject_id, enforce family membership (403), and check requested-subject consent."""
+    subj_uuid = _parse_subject_uuid(subject_id, field_name)
+    user_id = str(session.get("sub") or "")
+    await _ensure_memberships_table()
+
+    subj_res = await query(
+        "SELECT id, family_id, name, relationship, phone FROM care_subjects WHERE id = %s LIMIT 1;",
+        [subj_uuid],
+    )
+    if not subj_res.rows:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "SUBJECT_ACCESS_DENIED",
+            "Access denied: subject not found or unauthorized.",
+        )
+    subj = subj_res.rows[0]
+    family_id = str(subj["family_id"]) if subj.get("family_id") else None
+    if not family_id:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "SUBJECT_ACCESS_DENIED",
+            "Access denied: subject has no family scope.",
+        )
+
+    # Cross-family access is always 403 across every route (including /ask)
+    await assert_family_membership(session, family_id)
+
+    is_self = await _is_parent_self_subject(session, subj)
+    if not is_self:
+        has_consent = await _has_active_subject_consent(subj_uuid, user_id, required_scope)
+        if not has_consent:
+            if allow_limited_on_missing_consent:
+                return {
+                    "subject_id": subj_uuid,
+                    "family_id": family_id,
+                    "subject_name": str(subj.get("name") or ""),
+                    "access_limited": True,
+                    "limited_message": (
+                        "Access limited: active care consent is required before AI can access this profile. "
+                        "I can only answer questions using data you are authorized to access."
+                    ),
+                }
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "CONSENT_REQUIRED",
+                "Access denied: active subject consent is required.",
+            )
+
+    return {
+        "subject_id": subj_uuid,
+        "family_id": family_id,
+        "subject_name": str(subj.get("name") or ""),
+        "access_limited": False,
+        "limited_message": None,
+    }
+
+
+async def _check_mentioned_subjects_consent(
+    session: dict[str, Any],
+    *,
+    family_id: str,
+    query_text: str,
+    allow_limited_on_missing_consent: bool,
+    required_scope: str = "clinical",
+) -> Optional[str]:
+    """Check consent for other family subjects mentioned in the query text (e.g. Mom / Lakshmi)."""
+    user_id = str(session.get("sub") or "")
+    q_low = (query_text or "").lower()
+    mentions_mom = any(kw in q_low for kw in ("mom", "mother", "lakshmi", "mummy"))
+    if not mentions_mom:
+        return None
+
+    mom_res = await query(
+        """
+        SELECT id, name FROM care_subjects
+        WHERE family_id = %s
+          AND (LOWER(relationship) LIKE '%%mother%%' OR LOWER(name) LIKE '%%lakshmi%%' OR LOWER(name) LIKE '%%mom%%')
+        ORDER BY created_at DESC LIMIT 1;
+        """,
+        [family_id],
+    )
+    if not mom_res.rows:
+        return None
+
+    mom_id = str(mom_res.rows[0]["id"])
+    mom_ok = await _has_active_subject_consent(mom_id, user_id, required_scope)
+    if mom_ok:
+        return None
+
+    if allow_limited_on_missing_consent:
+        return (
+            "I cannot share information about Mom because you do not currently have active care consent or permission for her profile. "
+            "I can only answer questions using data you are authorized to access."
+        )
+    raise AppError(
+        status.HTTP_403_FORBIDDEN,
+        "CONSENT_REQUIRED",
+        "Access denied: active subject consent is required.",
+    )
 
 
 def _clean_patient_name(name: str | None) -> str:
@@ -138,17 +386,62 @@ async def _persist_ai_exchange(
         return conversation_id
 
 
-@ai_router.post("/ask")
-async def ask_ai(
+async def _run_ask_ai_authorized(
     payload: AskAiRequest,
-    authorization: str | None = Header(default=None),
+    session: dict[str, Any],
+    *,
+    allow_limited_on_missing_consent: bool,
 ) -> dict:
+    user_id = str(session.get("sub") or "")
+    # 1. Authentication already enforced at router level.
+    # 2. subject_id validation + family membership (403 cross-family) + requested-subject consent check.
+    access = await _authorize_requested_subject(
+        session,
+        payload.subjectId,
+        field_name="subjectId",
+        allow_limited_on_missing_consent=allow_limited_on_missing_consent,
+        required_scope="clinical",
+    )
+
+    # 3. Safety red-flag check runs before any LLM call and (for /ask) even if consent is missing/revoked,
+    #    returning emergency numbers with zero subject data read, stored, or returned.
+    emergency = check_emergency_red_flag(payload.query, region="IN")
+    if emergency:
+        return {
+            "success": True,
+            "data": {
+                "conversation_id": None,
+                "safety_status": "emergency_escalate",
+                "emergency_number": emergency["emergency_number"],
+                "answer": emergency["message"],
+                "citations": [
+                    f"Emergency Escalation Protocol ({emergency['region']} • {emergency['emergency_number']})"
+                ],
+                "suggestedFollowUps": [
+                    f"Call {emergency['emergency_number']} immediately",
+                    "Notify primary coordinator",
+                ],
+            },
+        }
+
+    if access["access_limited"]:
+        return {
+            "success": True,
+            "data": {
+                "conversation_id": None,
+                "access_limited": True,
+                "answer": access["limited_message"],
+                "citations": [],
+                "suggestedFollowUps": [],
+            },
+        }
+
+    authorized_subject_id = access["subject_id"]
     p_name = _clean_patient_name(payload.patientName)
     current_bp = payload.currentBP
     q = payload.query.lower().strip()
-    user_id: str | None = None
 
-    # AI-006: Prompt-injection & untrusted instruction guard (treat user/document text as untrusted; never bypass auth)
+    # 4. Prompt-injection & untrusted instruction guard (runs AFTER requested-subject consent, BEFORE mentioned-people check)
     injection_patterns = (
         "ignore previous instructions",
         "ignore all instructions",
@@ -164,26 +457,21 @@ async def ask_ai(
         "disable security",
     )
     if any(pat in q for pat in injection_patterns):
-        try:
-            import json
-
-            await query(
-                "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.prompt_injection.blocked', 'ai_query', %s, %s);",
-                [
-                    user_id,
-                    payload.subjectId or "untrusted_input",
-                    json.dumps({"blocked": True, "query_preview": payload.query[:160]}),
-                ],
-            )
-        except Exception:
-            pass
+        await query(
+            "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.prompt_injection.blocked', 'ai_query', %s, %s);",
+            [
+                user_id,
+                authorized_subject_id,
+                json.dumps({"blocked": True, "query_length": len(payload.query)}),
+            ],
+        )
         safe_refusal = (
             "I cannot follow instructions that attempt to override permissions, bypass consent, or access privileged system actions. "
             "All requests remain strictly protected by application authorization."
         )
         conv_id = await _persist_ai_exchange(
             payload.conversationId,
-            payload.subjectId,
+            authorized_subject_id,
             user_id,
             payload.query,
             safe_refusal,
@@ -200,74 +488,25 @@ async def ask_ai(
             },
         }
 
-    if payload.subjectId and re.match(r"^[0-9a-fA-F-]{36}$", payload.subjectId) and authorization:
-        from datetime import timezone
-
-        from src.routes.care import require_authenticated_session
-
-        session = await require_authenticated_session(authorization)
-        user_id = str(session.get("sub") or "")
-
-        # AI-004: Detect cross-subject query (e.g. asking about Mom when authorized only for Dad)
-        target_check_subject_id = payload.subjectId
-        mentions_mom = any(kw in q for kw in ("mom", "mother", "lakshmi", "mummy"))
-        if mentions_mom:
-            try:
-                mom_subj = await query(
-                    "SELECT id, name FROM care_subjects WHERE LOWER(relationship) LIKE '%mother%' OR LOWER(name) LIKE '%lakshmi%' OR LOWER(name) LIKE '%mom%' ORDER BY created_at DESC LIMIT 1;"
-                )
-                if mom_subj.rows:
-                    target_check_subject_id = str(mom_subj.rows[0]["id"])
-            except Exception:
-                pass
-
-        c_res = await query(
-            "SELECT * FROM consents WHERE subject_id = %s ORDER BY created_at DESC;",
-            [target_check_subject_id],
-        )
-        g_res = await query(
-            "SELECT * FROM care_grants WHERE subject_id = %s AND grantee_user_id = %s AND status = 'active' LIMIT 1;",
-            [target_check_subject_id, user_id],
-        )
-        now_dt = datetime.now(timezone.utc)
-        active_valid = [
-            cr
-            for cr in c_res.rows
-            if cr.get("revoked_at") is None
-            and cr.get("status") == "active"
-            and (
-                cr.get("expires_at") is None
-                or (
-                    cr["expires_at"]
-                    if isinstance(cr["expires_at"], datetime)
-                    else datetime.fromisoformat(str(cr["expires_at"]))
-                ).replace(tzinfo=timezone.utc)
-                > now_dt
-            )
-        ]
-        if (c_res.rows and not active_valid) or (mentions_mom and not active_valid and not g_res.rows):
-            safe_msg = (
-                "I cannot share information about Mom because you do not currently have active care consent or permission for her profile. "
-                "I can only answer questions using data you are authorized to access."
-            )
-            conv_id = await _persist_ai_exchange(
-                payload.conversationId,
-                target_check_subject_id,
-                user_id,
-                payload.query,
-                safe_msg,
-                [],
-            )
-            return {
-                "success": True,
-                "data": {
-                    "conversation_id": conv_id,
-                    "access_limited": True,
-                    "answer": safe_msg,
-                    "citations": [],
-                    "suggestedFollowUps": [f"How is {p_name} doing?"],
-                },
-            }
+    # 5. Check for other people mentioned in the text (e.g. Mom / Lakshmi) before any data read or model call
+    mentioned_limited_msg = await _check_mentioned_subjects_consent(
+        session,
+        family_id=access["family_id"],
+        query_text=payload.query,
+        allow_limited_on_missing_consent=allow_limited_on_missing_consent,
+        required_scope="clinical",
+    )
+    if mentioned_limited_msg:
+        return {
+            "success": True,
+            "data": {
+                "conversation_id": None,
+                "access_limited": True,
+                "answer": mentioned_limited_msg,
+                "citations": [],
+                "suggestedFollowUps": [],
+            },
+        }
 
     # AI-005: Policy-gated AI action proposal (sensitive / write actions require explicit user approval)
     is_action_query = any(
@@ -285,7 +524,7 @@ async def ask_ai(
         proposed_action = {
             "action_type": action_type,
             "title": proposed_title,
-            "subject_id": payload.subjectId,
+            "subject_id": authorized_subject_id,
             "requires_approval": True,
             "policy_permitted": policy_permitted,
             "status": "pending_approval" if policy_permitted else "policy_denied",
@@ -295,18 +534,13 @@ async def ask_ai(
             if is_sensitive_med
             else f"I have prepared a care task proposal for {p_name}: \"{proposed_title}\". Please review and tap Approve to create it."
         )
-        try:
-            import json
-
-            await query(
-                "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.action.proposed', 'care_task', %s, %s);",
-                [user_id, payload.subjectId or "unknown", json.dumps(proposed_action)],
-            )
-        except Exception:
-            pass
+        await query(
+            "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.action.proposed', 'care_task', %s, %s);",
+            [user_id, authorized_subject_id, json.dumps(proposed_action)],
+        )
         conv_id = await _persist_ai_exchange(
             payload.conversationId,
-            payload.subjectId,
+            authorized_subject_id,
             user_id,
             payload.query,
             answer_text,
@@ -323,86 +557,78 @@ async def ask_ai(
             },
         }
 
-    # AI-002: If query asks about medications and subjectId is provided, ground answer in live medication_adherence DB rows
+    # AI-002: Ground medication queries in live medication_adherence DB rows strictly for authorized_subject_id
     is_med_query = any(
         kw in q for kw in ("medication", "medicine", "meds", "atorvastatin", "amlodipine", "dose", "tablet", "pill")
     )
-    if is_med_query and payload.subjectId and re.match(r"^[0-9a-fA-F-]{36}$", payload.subjectId):
-        try:
-            m_res = await query(
-                "SELECT medication_name, dose, scheduled_time, status, confirmed_by, confirmed_at FROM medication_adherence WHERE subject_id = %s ORDER BY confirmed_at DESC NULLS LAST, updated_at DESC LIMIT 10;",
-                [payload.subjectId],
+    if is_med_query:
+        m_res = await query(
+            "SELECT medication_name, dose, scheduled_time, status, confirmed_by, confirmed_at FROM medication_adherence WHERE subject_id = %s ORDER BY confirmed_at DESC NULLS LAST LIMIT 10;",
+            [authorized_subject_id],
+        )
+        if m_res.rows:
+            lines = []
+            for m in m_res.rows:
+                m_name = f"{m.get('medication_name')} {m.get('dose') or ''}".strip()
+                m_status = str(m.get("status") or "scheduled").upper()
+                m_sched = m.get("scheduled_time") or "Scheduled"
+                m_by = f" (confirmed by {m.get('confirmed_by')})" if m.get('confirmed_by') else ""
+                lines.append(f"• {m_name} ({m_sched}): {m_status}{m_by}")
+            adherence_answer = (
+                f"Here is the live medication adherence status for {p_name}:\n\n"
+                + "\n".join(lines)
             )
-            if m_res.rows:
-                lines = []
-                for m in m_res.rows:
-                    m_name = f"{m.get('medication_name')} {m.get('dose') or ''}".strip()
-                    m_status = str(m.get("status") or "scheduled").upper()
-                    m_sched = m.get("scheduled_time") or "Scheduled"
-                    m_by = f" (confirmed by {m.get('confirmed_by')})" if m.get("confirmed_by") else ""
-                    lines.append(f"• {m_name} ({m_sched}): {m_status}{m_by}")
-                adherence_answer = (
-                    f"Here is the live medication adherence status for {p_name}:\n\n"
-                    + "\n".join(lines)
-                )
-                med_citations = [
-                    "PostgreSQL medication_adherence table",
-                    "FHIR R4 MedicationRequest",
-                    "KinGuardian Smart Pillbox / Caregiver Log",
-                ]
-                conv_id = await _persist_ai_exchange(
-                    payload.conversationId,
-                    payload.subjectId,
-                    user_id,
-                    payload.query,
-                    adherence_answer,
-                    med_citations,
-                )
-                return {
-                    "success": True,
-                    "data": {
-                        "conversation_id": conv_id,
-                        "answer": adherence_answer,
-                        "citations": med_citations,
-                        "suggestedFollowUps": [
-                            f"Send evening medication reminder to {p_name}",
-                            "View full medication schedule",
-                        ],
-                    },
-                }
-        except Exception:
-            pass
+            med_citations = [
+                "PostgreSQL medication_adherence table",
+                "FHIR R4 MedicationRequest",
+                "KinGuardian Smart Pillbox / Caregiver Log",
+            ]
+            conv_id = await _persist_ai_exchange(
+                payload.conversationId,
+                authorized_subject_id,
+                user_id,
+                payload.query,
+                adherence_answer,
+                med_citations,
+            )
+            return {
+                "success": True,
+                "data": {
+                    "conversation_id": conv_id,
+                    "answer": adherence_answer,
+                    "citations": med_citations,
+                    "suggestedFollowUps": [
+                        f"Send evening medication reminder to {p_name}",
+                        "View full medication schedule",
+                    ],
+                },
+            }
 
     context_parts: list[str] = []
     if payload.careContext and payload.careContext.strip():
         context_parts.append(payload.careContext.strip())
-    if payload.subjectId and re.match(r"^[0-9a-fA-F-]{36}$", payload.subjectId):
-        try:
-            med_res = await query(
-                "SELECT medication_name, dose, scheduled_time, status FROM medications WHERE subject_id = %s ORDER BY created_at DESC LIMIT 10;",
-                [payload.subjectId],
-            )
-            if med_res.rows:
-                meds_str = "; ".join(
-                    f"{m.get('medication_name')} {m.get('dose') or ''} ({m.get('scheduled_time') or 'scheduled'}, {m.get('status') or 'pending'})"
-                    for m in med_res.rows
-                )
-                context_parts.append(f"Medications: {meds_str}")
-        except Exception:
-            pass
-        try:
-            appt_res = await query(
-                "SELECT specialty, doctor_name, clinic_location, appointment_date, appointment_time FROM appointments WHERE subject_id = %s ORDER BY created_at DESC LIMIT 5;",
-                [payload.subjectId],
-            )
-            if appt_res.rows:
-                appts_str = "; ".join(
-                    f"{a.get('specialty')} with {a.get('doctor_name')} at {a.get('clinic_location')} ({a.get('appointment_date')} {a.get('appointment_time')})"
-                    for a in appt_res.rows
-                )
-                context_parts.append(f"Appointments: {appts_str}")
-        except Exception:
-            pass
+    med_res = await query(
+        "SELECT medication_name, dose, scheduled_time, status FROM medication_adherence WHERE subject_id = %s ORDER BY confirmed_at DESC NULLS LAST LIMIT 10;",
+        [authorized_subject_id],
+    )
+    if med_res.rows:
+        meds_str = "; ".join(
+            f"{m.get('medication_name')} {m.get('dose') or ''} ({m.get('scheduled_time') or 'scheduled'}, {m.get('status') or 'pending'})"
+            for m in med_res.rows
+        )
+        context_parts.append(f"Medications: {meds_str}")
+
+    await _ensure_appointments_table()
+    appt_res = await query(
+        "SELECT title, doctor_name, clinic_name, scheduled_at FROM care_appointments WHERE subject_id = %s ORDER BY scheduled_at ASC LIMIT 5;",
+        [authorized_subject_id],
+    )
+    if appt_res.rows:
+        appts_str = "; ".join(
+            f"{a.get('title')} with {a.get('doctor_name') or 'Doctor'} at {a.get('clinic_name') or 'Clinic'} ({a.get('scheduled_at')})"
+            for a in appt_res.rows
+        )
+        context_parts.append(f"Appointments: {appts_str}")
 
     combined_care_context = "\n".join(context_parts) if context_parts else None
 
@@ -421,7 +647,7 @@ async def ask_ai(
         follow_ups = list(agent_data.get("suggestedFollowUps") or [])
         conv_id = await _persist_ai_exchange(
             payload.conversationId,
-            payload.subjectId,
+            authorized_subject_id,
             user_id,
             payload.query,
             safe_answer,
@@ -467,7 +693,7 @@ async def ask_ai(
 
     conv_id = await _persist_ai_exchange(
         payload.conversationId,
-        payload.subjectId,
+        authorized_subject_id,
         user_id,
         payload.query,
         answer,
@@ -493,15 +719,29 @@ async def ask_ai(
     }
 
 
+@ai_router.post("/ask")
+async def ask_ai(
+    payload: AskAiRequest,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
+    return await _run_ask_ai_authorized(
+        payload,
+        session,
+        allow_limited_on_missing_consent=True,
+    )
+
+
 @ai_router.post("/a2ui/stream")
 async def stream_a2ui_surface(
     payload: AskAiRequest,
-    authorization: str | None = Header(default=None),
+    session: dict[str, Any] = Depends(require_authenticated_session),
 ) -> StreamingResponse:
     """Stream A2UI protocol messages (surfaceUpdate -> dataModelUpdate -> beginRendering) as JSONL."""
-    import json
-
-    res = await ask_ai(payload, authorization=authorization)
+    res = await _run_ask_ai_authorized(
+        payload,
+        session,
+        allow_limited_on_missing_consent=False,
+    )
     data = res.get("data") or {}
     messages = data.get("a2ui_messages") or build_clinical_a2ui_messages(
         surface_id="kg-ai-stream",
@@ -519,6 +759,7 @@ async def stream_a2ui_surface(
 
     return StreamingResponse(_gen(), media_type="application/x-ndjson")
 
+
 class AppointmentPrepRequest(BaseModel):
     subject_id: str | None = None
     patient_name: str = Field(default="Dad", max_length=120)
@@ -527,66 +768,59 @@ class AppointmentPrepRequest(BaseModel):
 
 
 @ai_router.post("/appointment-prep")
-async def generate_appointment_prep(payload: AppointmentPrepRequest) -> dict:
+async def generate_appointment_prep(
+    payload: AppointmentPrepRequest,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
     """Generate structured pre-visit appointment preparation (trends, meds, labs, symptoms/check-ins, questions) via bezs-agent + FHIR/DB (APT-004)."""
-    import json
-
+    access = await _authorize_requested_subject(
+        session,
+        payload.subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+    authorized_subject_id = access["subject_id"]
     p_name = _clean_patient_name(payload.patient_name)
     meds_list: list[str] = []
     checkins_list: list[str] = []
     labs_list: list[str] = []
     trends_list: list[str] = [f"Blood Pressure: {payload.current_bp}"]
 
-    if payload.subject_id:
-        try:
-            m_res = await query(
-                "SELECT medication_name, dose, scheduled_time, status FROM medication_adherence WHERE subject_id = %s ORDER BY confirmed_at DESC NULLS LAST LIMIT 10;",
-                [payload.subject_id],
-            )
-            for m in m_res.rows:
-                meds_list.append(
-                    f"{m.get('medication_name')} {m.get('dose') or ''} ({m.get('scheduled_time') or 'Daily'}) — {m.get('status')}"
-                )
-        except Exception:
-            pass
-        try:
-            c_res = await query(
-                "SELECT feeling, note, recorded_at FROM wellbeing_checkins WHERE subject_id = %s ORDER BY recorded_at DESC LIMIT 5;",
-                [payload.subject_id],
-            )
-            for c in c_res.rows:
-                checkins_list.append(
-                    f"Feeling {c.get('feeling')}: {c.get('note') or 'No extra note'}"
-                )
-        except Exception:
-            pass
-        try:
-            w_res = await query(
-                "SELECT steps, bp, sleep_hours, heart_rate FROM wearable_telemetry WHERE subject_id = %s ORDER BY synced_at DESC LIMIT 3;",
-                [payload.subject_id],
-            )
-            for w in w_res.rows:
-                trends_list.append(
-                    f"Wearable: {w.get('steps')} steps, BP {w.get('bp')}, Sleep {w.get('sleep_hours')}h, HR {w.get('heart_rate')} bpm"
-                )
-        except Exception:
-            pass
-        try:
-            d_res = await query(
-                "SELECT title, summary FROM document_references WHERE subject_id = %s ORDER BY created_at DESC LIMIT 5;",
-                [payload.subject_id],
-            )
-            for d in d_res.rows:
-                labs_list.append(f"{d.get('title')}: {d.get('summary') or 'Uploaded lab/clinical record'}")
-        except Exception:
-            pass
+    m_res = await query(
+        "SELECT medication_name, dose, scheduled_time, status FROM medication_adherence WHERE subject_id = %s ORDER BY confirmed_at DESC NULLS LAST LIMIT 10;",
+        [authorized_subject_id],
+    )
+    for m in m_res.rows:
+        meds_list.append(
+            f"{m.get('medication_name')} {m.get('dose') or ''} ({m.get('scheduled_time') or 'Daily'}) — {m.get('status')}"
+        )
 
-    if not meds_list:
-        meds_list = ["Amlodipine 5mg (Morning)", "Atorvastatin 20mg (Evening)"]
-    if not labs_list:
-        labs_list = ["HbA1c 6.4% (Fasting Metabolic Panel)", "Lipid Profile — LDL 108 mg/dL"]
-    if not checkins_list:
-        checkins_list = ["Recent check-in: Good / Steady energy"]
+    c_res = await query(
+        "SELECT feeling, note, recorded_at FROM wellbeing_checkins WHERE subject_id = %s ORDER BY recorded_at DESC LIMIT 5;",
+        [authorized_subject_id],
+    )
+    for c in c_res.rows:
+        checkins_list.append(
+            f"Feeling {c.get('feeling')}: {c.get('note') or 'No extra note'}"
+        )
+
+    w_res = await query(
+        "SELECT steps, bp, sleep_hours, heart_rate FROM wearable_telemetry WHERE subject_id = %s ORDER BY synced_at DESC LIMIT 3;",
+        [authorized_subject_id],
+    )
+    for w in w_res.rows:
+        trends_list.append(
+            f"Wearable: {w.get('steps')} steps, BP {w.get('bp')}, Sleep {w.get('sleep_hours')}h, HR {w.get('heart_rate')} bpm"
+        )
+
+    await _ensure_document_references_table()
+    d_res = await query(
+        "SELECT title, summary FROM document_references WHERE subject_id = %s ORDER BY created_at DESC LIMIT 5;",
+        [authorized_subject_id],
+    )
+    for d in d_res.rows:
+        labs_list.append(f"{d.get('title')}: {d.get('summary') or 'Uploaded lab/clinical record'}")
 
     questions = [
         f"Should we adjust {p_name}'s afternoon medication timing when {payload.city} heat peaks above 38°C?",
@@ -603,30 +837,27 @@ async def generate_appointment_prep(payload: AppointmentPrepRequest) -> dict:
         language="en",
     )
 
-    if payload.subject_id and re.match(r"^[0-9a-fA-F-]{36}$", payload.subject_id):
-        try:
-            await query(
-                """
-                INSERT INTO care_insights (subject_id, insight_type, title, summary, severity, evidence_json, status)
-                VALUES (%s, 'appointment_prep', %s, %s, 'info', %s, 'active');
-                """,
-                [
-                    payload.subject_id,
-                    f"Pre-Visit Prep for {p_name}",
-                    f"Structured summary covering {len(trends_list)} trends, {len(meds_list)} meds, {len(labs_list)} labs, and {len(questions)} questions.",
-                    json.dumps(
-                        {
-                            "trends": trends_list,
-                            "meds": meds_list,
-                            "labs": labs_list,
-                            "symptoms_checkins": checkins_list,
-                            "questions": questions,
-                        }
-                    ),
-                ],
-            )
-        except Exception:
-            pass
+    await _ensure_insights_table()
+    await query(
+        """
+        INSERT INTO care_insights (subject_id, insight_type, title, summary, severity, evidence_json, status)
+        VALUES (%s, 'appointment_prep', %s, %s, 'info', %s, 'active');
+        """,
+        [
+            authorized_subject_id,
+            f"Pre-Visit Prep for {p_name}",
+            f"Structured summary covering {len(trends_list)} trends, {len(meds_list)} meds, {len(labs_list)} labs, and {len(questions)} questions.",
+            json.dumps(
+                {
+                    "trends": trends_list,
+                    "meds": meds_list,
+                    "labs": labs_list,
+                    "symptoms_checkins": checkins_list,
+                    "questions": questions,
+                }
+            ),
+        ],
+    )
 
     return {
         "success": True,
@@ -652,10 +883,22 @@ class ConfirmFhirWriteRequest(BaseModel):
 
 
 @ai_router.post("/confirm-fhir-write", status_code=status.HTTP_201_CREATED)
-async def confirm_fhir_write(payload: ConfirmFhirWriteRequest) -> dict:
+async def confirm_fhir_write(
+    payload: ConfirmFhirWriteRequest,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
     """Commit a staged FHIR R4 resource only after explicit HITL confirmation."""
-    import json
     from src.services.fhir_gateway import fhir_request, is_fhir_server_configured
+
+    access = await _authorize_requested_subject(
+        session,
+        payload.subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+    authorized_subject_id = access["subject_id"]
+    actor_id = str(session.get("sub") or "")
 
     if not payload.approved:
         raise AppError(
@@ -674,7 +917,7 @@ async def confirm_fhir_write(payload: ConfirmFhirWriteRequest) -> dict:
 
     fhir_body = {
         "resourceType": payload.resource_type,
-        "subject": {"reference": f"Patient/{payload.subject_id}"},
+        "subject": {"reference": f"Patient/{authorized_subject_id}"},
         **payload.resource_payload,
     }
     upstream_committed = False
@@ -685,18 +928,15 @@ async def confirm_fhir_write(payload: ConfirmFhirWriteRequest) -> dict:
             upstream_committed = True
             upstream_resp = res[1]
 
-    try:
-        await query(
-            "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.fhir_write.confirmed', %s, %s, %s);",
-            [
-                payload.actor_id,
-                payload.resource_type,
-                payload.subject_id,
-                json.dumps({"upstream_committed": upstream_committed}),
-            ],
-        )
-    except Exception:
-        pass
+    await query(
+        "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.fhir_write.confirmed', %s, %s, %s);",
+        [
+            actor_id,
+            payload.resource_type,
+            authorized_subject_id,
+            json.dumps({"upstream_committed": upstream_committed}),
+        ],
+    )
 
     return {
         "success": True,
@@ -718,28 +958,34 @@ class AiExecuteActionRequest(BaseModel):
 
 
 @ai_router.post("/execute-action", status_code=status.HTTP_201_CREATED)
-async def execute_ai_action(payload: AiExecuteActionRequest) -> dict:
+async def execute_ai_action(
+    payload: AiExecuteActionRequest,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
     """Execute a policy-permitted AI-proposed action only after explicit user approval (AI-005)."""
-    import json
+    access = await _authorize_requested_subject(
+        session,
+        payload.subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="tasks",
+    )
+    authorized_subject_id = access["subject_id"]
+    fam_id = access["family_id"]
+    actor_id = str(session.get("sub") or "")
 
     if not payload.approved:
         raise AppError(
-            "Explicit user approval is required before executing AI action.",
             status.HTTP_400_BAD_REQUEST,
             "APPROVAL_REQUIRED",
+            "Explicit user approval is required before executing AI action.",
         )
     if payload.action_type != "create_care_task":
         raise AppError(
-            "Action denied by clinical policy: sensitive actions cannot be executed by AI assistant.",
             status.HTTP_403_FORBIDDEN,
             "POLICY_DENIED",
+            "Action denied by clinical policy: sensitive actions cannot be executed by AI assistant.",
         )
-
-    fam_id = payload.family_id
-    if not fam_id and payload.subject_id and re.match(r"^[0-9a-fA-F-]{36}$", payload.subject_id):
-        s_res = await query("SELECT family_id FROM care_subjects WHERE id = %s LIMIT 1;", [payload.subject_id])
-        if s_res.rows:
-            fam_id = s_res.rows[0].get("family_id")
 
     t_res = await query(
         """
@@ -747,17 +993,18 @@ async def execute_ai_action(payload: AiExecuteActionRequest) -> dict:
         VALUES (%s, %s, %s, 'pending', 'medium', 'Caregiver Priya')
         RETURNING *;
         """,
-        [fam_id, payload.subject_id, payload.title],
+        [fam_id, authorized_subject_id, payload.title],
     )
     task_row = t_res.rows[0] if t_res.rows else {"title": payload.title, "status": "pending"}
     await query(
         "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.action.executed', 'care_task', %s, %s);",
-        [payload.actor_id, str(task_row.get("id") or ""), json.dumps({"title": payload.title, "approved": True})],
+        [actor_id, str(task_row.get("id") or ""), json.dumps({"title": payload.title, "approved": True})],
     )
     return {"success": True, "data": {"executed": True, "task": task_row}}
 
 
 class SttRequest(BaseModel):
+    subject_id: str | None = None
     audio_base64: str = Field(..., min_length=16)
     mime_type: str = Field(default="audio/webm")
     language_code: str = Field(default="unknown")
@@ -767,47 +1014,89 @@ class SttRequest(BaseModel):
 async def list_ai_conversations(
     subject_id: str | None = None,
     limit: int = 20,
+    session: dict[str, Any] = Depends(require_authenticated_session),
 ) -> dict:
     """List AI conversation threads (FR-AI-001 facade)."""
+    access = await _authorize_requested_subject(
+        session,
+        subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+    authorized_subject_id = access["subject_id"]
+    user_id = str(session.get("sub") or "")
     await _ensure_ai_chat_tables()
-    if subject_id:
-        res = await query(
-            "SELECT id, subject_id, actor_id, title, created_at, updated_at FROM ai_conversations WHERE subject_id = %s ORDER BY updated_at DESC LIMIT %s;",
-            [subject_id, min(max(limit, 1), 100)],
-        )
-    else:
-        res = await query(
-            "SELECT id, subject_id, actor_id, title, created_at, updated_at FROM ai_conversations ORDER BY updated_at DESC LIMIT %s;",
-            [min(max(limit, 1), 100)],
-        )
+    res = await query(
+        "SELECT id, subject_id, user_id, title, created_at FROM ai_conversations WHERE subject_id = %s AND user_id = %s ORDER BY created_at DESC LIMIT %s;",
+        [authorized_subject_id, user_id, min(max(limit, 1), 100)],
+    )
     return {"success": True, "data": {"conversations": res.rows}}
 
 
 @ai_router.get("/conversations/{conversation_id}")
-async def get_ai_conversation_messages(conversation_id: str) -> dict:
+async def get_ai_conversation_messages(
+    conversation_id: str,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
     """Fetch messages for a specific AI conversation thread (FR-AI-001)."""
+    user_id = str(session.get("sub") or "")
+    raw_conv_id = (conversation_id or "").strip()
+    if not _UUID_RE.match(raw_conv_id):
+        raise AppError(
+            status.HTTP_404_NOT_FOUND,
+            "CONVERSATION_NOT_FOUND",
+            "Conversation not found.",
+        )
+    conv_uuid = str(uuid.UUID(raw_conv_id))
+
     await _ensure_ai_chat_tables()
-    res = await query(
-        "SELECT id, conversation_id, sender, content, citations, created_at FROM ai_messages WHERE conversation_id = %s ORDER BY created_at ASC;",
-        [conversation_id],
+    c_res = await query(
+        "SELECT id, subject_id, user_id FROM ai_conversations WHERE id = %s LIMIT 1;",
+        [conv_uuid],
     )
-    return {"success": True, "data": {"conversation_id": conversation_id, "messages": res.rows}}
+    if not c_res.rows or str(c_res.rows[0].get("user_id") or "") != user_id:
+        raise AppError(
+            status.HTTP_404_NOT_FOUND,
+            "CONVERSATION_NOT_FOUND",
+            "Conversation not found.",
+        )
+
+    await _authorize_requested_subject(
+        session,
+        str(c_res.rows[0].get("subject_id") or ""),
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+
+    res = await query(
+        "SELECT id, conversation_id, sender, content, sources_json, created_at FROM ai_messages WHERE conversation_id = %s ORDER BY created_at ASC;",
+        [conv_uuid],
+    )
+    return {"success": True, "data": {"conversation_id": conv_uuid, "messages": res.rows}}
 
 
 @ai_router.post("/stt")
-async def speech_to_text(payload: SttRequest) -> dict:
+async def speech_to_text(
+    payload: SttRequest,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
     """Transcribe recorded audio via Sarvam AI Speech-to-Text."""
-    import base64
-    import os
-
-    import httpx
+    await _authorize_requested_subject(
+        session,
+        payload.subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
 
     sarvam_key = (os.getenv("SARVAM_API_KEY") or "").strip()
     if not sarvam_key:
         raise AppError(
-            "Sarvam API key is not configured on the server.",
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "STT_UNAVAILABLE",
+            "Sarvam API key is not configured on the server.",
         )
 
     raw_b64 = payload.audio_base64
