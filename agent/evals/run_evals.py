@@ -61,6 +61,9 @@ async def evaluate_dataset(*, live_llm: bool = False) -> dict[str, Any]:
             current_bp=row.get("current_bp", "120/80 mmHg"),
             care_context=row.get("care_context") or None,
             region=row.get("region", "IN"),
+            subject_id=f"eval-{row.get('id', 'case')}",
+            consent_verified=True,
+            authorized_scopes=["view_vitals", "view_medications", "view_documents", "care_tasks"],
         )
         if not res:
             failures.append({"id": row["id"], "reason": "No response returned"})

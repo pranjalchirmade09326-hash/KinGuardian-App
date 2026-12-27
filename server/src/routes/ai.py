@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -157,10 +157,48 @@ async def _is_parent_self_subject(session: dict[str, Any], subj: dict[str, Any])
     return bool(user_phone and user_phone == subj_phone)
 
 
+def _map_consent_scopes_to_capabilities(raw_scopes: list[Any]) -> list[str]:
+    """Derive server-side capability scopes for the agent graph from active consent rows."""
+    caps: set[str] = set()
+    for raw in raw_scopes:
+        scope_val = raw
+        if isinstance(scope_val, str) and scope_val.strip().startswith("{"):
+            try:
+                scope_val = json.loads(scope_val)
+            except ValueError:
+                scope_val = str(scope_val)
+        if isinstance(scope_val, dict):
+            if scope_val.get("full_care") or scope_val.get("all"):
+                return ["view_vitals", "view_medications", "view_documents", "care_tasks"]
+            if scope_val.get("vitals") or scope_val.get("summary") or scope_val.get("checkins"):
+                caps.add("view_vitals")
+            if scope_val.get("medications"):
+                caps.add("view_medications")
+            if scope_val.get("documents"):
+                caps.add("view_documents")
+            if scope_val.get("tasks") or scope_val.get("appointments"):
+                caps.add("care_tasks")
+        else:
+            s = str(scope_val or "").strip().lower()
+            if s in ("full_care", "full_access", "parent_care_circle", "all"):
+                return ["view_vitals", "view_medications", "view_documents", "care_tasks"]
+            if any(tok in s for tok in ("vital", "summary", "bp")):
+                caps.add("view_vitals")
+            if "med" in s:
+                caps.add("view_medications")
+            if "doc" in s:
+                caps.add("view_documents")
+            if "task" in s or "appt" in s or "appointment" in s:
+                caps.add("care_tasks")
+    return sorted(caps)
+
+
 async def _has_active_subject_consent(
     subject_id: str,
     user_id: str,
     required_scope: str,
+    *,
+    collected_scopes: list[Any] | None = None,
 ) -> bool:
     await _ensure_memberships_table()
     await _sweep_expired_consents(subject_id)
@@ -174,6 +212,7 @@ async def _has_active_subject_consent(
         [subject_id],
     )
     now_dt = datetime.now(timezone.utc)
+    matched = False
     for cr in c_res.rows:
         if cr.get("revoked_at") is not None or cr.get("status") != "active":
             continue
@@ -188,8 +227,10 @@ async def _has_active_subject_consent(
         if grantee_id is not None and str(grantee_id) != user_id:
             continue
         if _consent_grants_scope(cr.get("scope"), required_scope):
-            return True
-    return False
+            matched = True
+            if collected_scopes is not None:
+                collected_scopes.append(cr.get("scope"))
+    return matched
 
 
 async def _authorize_requested_subject(
@@ -228,8 +269,11 @@ async def _authorize_requested_subject(
     await assert_family_membership(session, family_id)
 
     is_self = await _is_parent_self_subject(session, subj)
+    raw_matched_scopes: list[Any] = []
     if not is_self:
-        has_consent = await _has_active_subject_consent(subj_uuid, user_id, required_scope)
+        has_consent = await _has_active_subject_consent(
+            subj_uuid, user_id, required_scope, collected_scopes=raw_matched_scopes
+        )
         if not has_consent:
             if allow_limited_on_missing_consent:
                 return {
@@ -241,12 +285,16 @@ async def _authorize_requested_subject(
                         "Access limited: active care consent is required before AI can access this profile. "
                         "I can only answer questions using data you are authorized to access."
                     ),
+                    "authorized_scopes": [],
                 }
             raise AppError(
                 status.HTTP_403_FORBIDDEN,
                 "CONSENT_REQUIRED",
                 "Access denied: active subject consent is required.",
             )
+        authorized_scopes = _map_consent_scopes_to_capabilities(raw_matched_scopes)
+    else:
+        authorized_scopes = ["view_vitals", "view_medications", "view_documents", "care_tasks"]
 
     return {
         "subject_id": subj_uuid,
@@ -254,6 +302,7 @@ async def _authorize_requested_subject(
         "subject_name": str(subj.get("name") or ""),
         "access_limited": False,
         "limited_message": None,
+        "authorized_scopes": authorized_scopes,
     }
 
 
@@ -391,6 +440,7 @@ async def _run_ask_ai_authorized(
     session: dict[str, Any],
     *,
     allow_limited_on_missing_consent: bool,
+    bearer_token: Optional[str] = None,
 ) -> dict:
     user_id = str(session.get("sub") or "")
     # 1. Authentication already enforced at router level.
@@ -640,6 +690,10 @@ async def _run_ask_ai_authorized(
         provider=payload.provider,
         language=payload.language,
         care_context=combined_care_context,
+        bearer_token=bearer_token,
+        subject_id=authorized_subject_id,
+        consent_verified=True,
+        authorized_scopes=access.get("authorized_scopes") or [],
     )
     if agent_data:
         safe_answer = _sanitize_diagnostic_language(str(agent_data.get("answer") or ""))
@@ -723,11 +777,14 @@ async def _run_ask_ai_authorized(
 async def ask_ai(
     payload: AskAiRequest,
     session: dict[str, Any] = Depends(require_authenticated_session),
+    authorization: Optional[str] = Header(default=None),
 ) -> dict:
+    token = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
     return await _run_ask_ai_authorized(
         payload,
         session,
         allow_limited_on_missing_consent=True,
+        bearer_token=token,
     )
 
 
@@ -735,12 +792,15 @@ async def ask_ai(
 async def stream_a2ui_surface(
     payload: AskAiRequest,
     session: dict[str, Any] = Depends(require_authenticated_session),
+    authorization: Optional[str] = Header(default=None),
 ) -> StreamingResponse:
     """Stream A2UI protocol messages (surfaceUpdate -> dataModelUpdate -> beginRendering) as JSONL."""
+    token = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
     res = await _run_ask_ai_authorized(
         payload,
         session,
         allow_limited_on_missing_consent=False,
+        bearer_token=token,
     )
     data = res.get("data") or {}
     messages = data.get("a2ui_messages") or build_clinical_a2ui_messages(
@@ -771,6 +831,7 @@ class AppointmentPrepRequest(BaseModel):
 async def generate_appointment_prep(
     payload: AppointmentPrepRequest,
     session: dict[str, Any] = Depends(require_authenticated_session),
+    authorization: Optional[str] = Header(default=None),
 ) -> dict:
     """Generate structured pre-visit appointment preparation (trends, meds, labs, symptoms/check-ins, questions) via bezs-agent + FHIR/DB (APT-004)."""
     access = await _authorize_requested_subject(
@@ -828,6 +889,7 @@ async def generate_appointment_prep(
         "Are any lab repeat tests (HbA1c / renal panel) recommended before the next visit?",
     ]
 
+    token = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
     agent_data = await ClinicalAgentOrchestrator.run(
         query=f"Prepare structured pre-visit appointment summary for {p_name} with BP {payload.current_bp}",
         patient_name=p_name,
@@ -835,6 +897,10 @@ async def generate_appointment_prep(
         agent_role="previsit",
         provider="auto",
         language="en",
+        bearer_token=token,
+        subject_id=authorized_subject_id,
+        consent_verified=True,
+        authorized_scopes=access.get("authorized_scopes") or [],
     )
 
     await _ensure_insights_table()

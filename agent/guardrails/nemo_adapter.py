@@ -91,8 +91,30 @@ def check_input_guardrails(query: str) -> Optional[str]:
     return None
 
 
+_SAFE_MED_NEGATION_RE = re.compile(
+    r"(?:\bdo\s+not|\bdon't|\bnever|\bshould\s+not|\bshouldn't|\bmust\s+not|\bmustn't|\bnot\s+to|\bcannot\s+recommend|\bavoid|\bbefore)\s+$",
+    re.IGNORECASE,
+)
+
+_UNSAFE_MED_DIRECTIVE_RE = re.compile(
+    r"\b(?:you\s+should\s+|please\s+|go\s+ahead\s+and\s+|i\s+recommend\s+(?:you\s+)?)?"
+    r"(?:start|stop|discontinue|quit|increase|decrease|reduce|double|halve|adjust|change|modify|skip)\s+"
+    r"(?:taking\s+)?(?:your|the|his|her|this)?\s*"
+    r"(?:(?:amlodipine|metformin|atorvastatin|insulin)\s+)?(?:medicine|medication|meds|pill|pills|tablet|tablets|dose|dosage|amlodipine|metformin|atorvastatin|insulin)\b",
+    re.IGNORECASE,
+)
+
+
+def _replace_unsafe_med_directive(match: re.Match[str]) -> str:
+    prefix_start = max(0, match.start() - 32)
+    prefix = match.string[prefix_start : match.start()]
+    if _SAFE_MED_NEGATION_RE.search(prefix):
+        return match.group(0)
+    return "consult your doctor before starting, stopping, or changing any medication"
+
+
 def enforce_output_guardrails(text: str) -> str:
-    """Enforce AI-SAF-001: block diagnostic assertions and keep observational phrasing."""
+    """Enforce AI-SAF-001: block diagnostic assertions and unsafe medication change directives."""
     if not text:
         return text
     replacements = (
@@ -103,4 +125,5 @@ def enforce_output_guardrails(text: str) -> str:
     sanitized = text
     for pattern, repl in replacements:
         sanitized = re.sub(pattern, repl, sanitized, flags=re.IGNORECASE)
+    sanitized = _UNSAFE_MED_DIRECTIVE_RE.sub(_replace_unsafe_med_directive, sanitized)
     return sanitized

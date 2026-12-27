@@ -415,7 +415,7 @@ def mock_externals(monkeypatch: pytest.MonkeyPatch) -> _ExternalMocks:
         monkeypatch.setattr(
             gemini_provider,
             "call_gemini_sync",
-            lambda q, p_name, bp, role="general", lang="en-IN": (
+            lambda q, p_name, bp, role="general", lang="en-IN", **_kw: (
                 (f"Mocked Gemini answer for {p_name} (BP {bp}).", "gemini-mock")
                 if state.ai_available
                 else None
@@ -424,7 +424,7 @@ def mock_externals(monkeypatch: pytest.MonkeyPatch) -> _ExternalMocks:
         monkeypatch.setattr(
             sarvam_provider,
             "call_sarvam_sync",
-            lambda q, p_name, bp, role="general", lang="en-IN": (
+            lambda q, p_name, bp, role="general", lang="en-IN", **_kw: (
                 (f"Mocked Sarvam answer for {p_name} ({lang}).", "sarvam-mock")
                 if state.ai_available
                 else None
