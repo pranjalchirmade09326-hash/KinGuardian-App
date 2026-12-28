@@ -212,10 +212,6 @@ async def test_ERR_007_duplicate_clinical_write_idempotency(
 
 @pytest.mark.p0
 @pytest.mark.security
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-001/BUG-009: /ai/execute-action has no auth and accepts client-sent approved=True & actor_id",
-)
 async def test_SEC_CLIENT_APPROVAL_spoofed_approved_and_actor_id(
     client, db, seeded_family
 ):

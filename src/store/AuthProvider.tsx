@@ -2,12 +2,13 @@ import { useState, useEffect, useCallback, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { AuthContext } from './AuthContext';
-import { AuthUser, SignUpPayload, UpdateProfilePayload, UserRole } from '../types/auth';
+import { AuthMode, AuthUser, SignUpPayload, UpdateProfilePayload, UserRole } from '../types/auth';
 import { apiClient } from '../services/api-client/client';
 import { CONFIG } from '../constants/config';
 
 const STORAGE_KEY_AUTH_USER = '@kinguardian_auth_user';
 const STORAGE_KEY_AUTH_TOKEN = '@kinguardian_auth_token';
+const STORAGE_KEY_AUTH_MODE = '@kinguardian_auth_mode';
 const STORAGE_KEY_REGISTERED_USERS = '@kinguardian_registered_users';
 
 export const ANJALI_USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -55,12 +56,25 @@ const DEMO_ACCOUNTS: RegisteredAccount[] = [
 
 const isProduction = CONFIG.environment === 'production';
 
+function isDemoAccountRecord(account: Pick<AuthUser, 'id' | 'email'>): boolean {
+  const emailLow = (account.email || '').trim().toLowerCase();
+  return DEMO_ACCOUNTS.some(
+    (demo) => demo.id === account.id || demo.email.toLowerCase() === emailLow
+  );
+}
+
+async function clearStoredBackendToken(): Promise<void> {
+  apiClient.setAuthToken(null);
+  await AsyncStorage.removeItem(STORAGE_KEY_AUTH_TOKEN);
+}
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [registeredUsers, setRegisteredUsers] = useState<RegisteredAccount[]>(
     isProduction ? [] : DEMO_ACCOUNTS
   );
@@ -69,14 +83,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const hydrateAuth = async () => {
       try {
-        const [savedUserJson, savedToken, savedAccountsJson] = await Promise.all([
+        const [savedUserJson, savedToken, savedAccountsJson, savedModeRaw] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEY_AUTH_USER),
           AsyncStorage.getItem(STORAGE_KEY_AUTH_TOKEN),
-          AsyncStorage.getItem(STORAGE_KEY_REGISTERED_USERS)
+          AsyncStorage.getItem(STORAGE_KEY_REGISTERED_USERS),
+          AsyncStorage.getItem(STORAGE_KEY_AUTH_MODE)
         ]);
-        if (savedToken) {
-          apiClient.setAuthToken(savedToken);
-        }
 
         let accounts = isProduction ? [] : DEMO_ACCOUNTS;
         if (savedAccountsJson) {
@@ -102,11 +114,34 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           );
 
           if (accountMatch) {
+            let resolvedMode: AuthMode;
+            if (savedModeRaw === 'backend') {
+              resolvedMode = savedToken ? 'backend' : 'offline';
+            } else if (savedModeRaw === 'demo' || savedModeRaw === 'offline') {
+              resolvedMode = savedModeRaw;
+            } else if (savedToken) {
+              resolvedMode = 'backend';
+            } else if (!isProduction && isDemoAccountRecord(parsedUser)) {
+              resolvedMode = 'demo';
+            } else {
+              resolvedMode = 'offline';
+            }
+
+            if (resolvedMode === 'backend' && savedToken) {
+              apiClient.setAuthToken(savedToken);
+            } else {
+              await clearStoredBackendToken();
+            }
+            if (savedModeRaw !== resolvedMode) {
+              await AsyncStorage.setItem(STORAGE_KEY_AUTH_MODE, resolvedMode);
+            }
+
+            setAuthMode(resolvedMode);
             setUser(parsedUser);
             setIsAuthenticated(true);
 
             // AUTH-005: Re-validate session & role against protected home endpoint so stale auth isn't trusted
-            if (savedToken) {
+            if (resolvedMode === 'backend' && savedToken) {
               apiClient.auth
                 .getProtectedHome()
                 .then((homeRes) => {
@@ -129,40 +164,50 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 .catch(() => {
                   // 401 is handled globally by onUnauthorized; ignore offline network errors
                 });
-            }
 
-            // Attempt background sync with backend PostgreSQL
-            apiClient.users
-              .get(parsedUser.id)
-              .then((res) => {
-                if (res && res.data) {
-                  const be = res.data;
-                  const syncedUser: AuthUser = {
-                    ...parsedUser,
-                    name: be.name || parsedUser.name,
-                    phone: be.phone || parsedUser.phone,
-                    city: be.city || parsedUser.city,
-                    country: be.country || parsedUser.country,
-                    emergency_notes: be.emergency_notes || parsedUser.emergency_notes,
-                    blood_group: be.blood_group || parsedUser.blood_group,
-                    medical_conditions: be.medical_conditions || parsedUser.medical_conditions,
-                    allergies: be.allergies || parsedUser.allergies,
-                    avatarUrl: be.avatar_url || parsedUser.avatarUrl
-                  };
-                  setUser(syncedUser);
-                  AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(syncedUser));
-                }
-              })
-              .catch((e) => {
-                // Silently fallback to cached session if backend is offline
-                console.warn('AuthProvider: Background user sync offline fallback:', e.message);
-              });
+              // Attempt background sync with backend PostgreSQL
+              apiClient.users
+                .get(parsedUser.id)
+                .then((res) => {
+                  if (res && res.data) {
+                    const be = res.data;
+                    const syncedUser: AuthUser = {
+                      ...parsedUser,
+                      name: be.name || parsedUser.name,
+                      phone: be.phone || parsedUser.phone,
+                      city: be.city || parsedUser.city,
+                      country: be.country || parsedUser.country,
+                      emergency_notes: be.emergency_notes || parsedUser.emergency_notes,
+                      blood_group: be.blood_group || parsedUser.blood_group,
+                      medical_conditions: be.medical_conditions || parsedUser.medical_conditions,
+                      allergies: be.allergies || parsedUser.allergies,
+                      avatarUrl: be.avatar_url || parsedUser.avatarUrl
+                    };
+                    setUser(syncedUser);
+                    AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(syncedUser));
+                  }
+                })
+                .catch((e) => {
+                  // Silently fallback to cached session if backend is offline
+                  console.warn('AuthProvider: Background user sync offline fallback:', e.message);
+                });
+            }
           } else {
             // Clean up stale session
-            await AsyncStorage.removeItem(STORAGE_KEY_AUTH_USER);
+            await Promise.all([
+              AsyncStorage.removeItem(STORAGE_KEY_AUTH_USER),
+              AsyncStorage.removeItem(STORAGE_KEY_AUTH_MODE),
+              clearStoredBackendToken()
+            ]);
+            setAuthMode(null);
             setUser(null);
             setIsAuthenticated(false);
           }
+        } else if (savedToken || savedModeRaw) {
+          await Promise.all([
+            AsyncStorage.removeItem(STORAGE_KEY_AUTH_MODE),
+            clearStoredBackendToken()
+          ]);
         }
       } catch (err) {
         console.warn('Failed to hydrate auth session from AsyncStorage:', err);
@@ -214,8 +259,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           };
           await Promise.all([
             AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(authUser)),
-            AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, token)
+            AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, token),
+            AsyncStorage.setItem(STORAGE_KEY_AUTH_MODE, 'backend')
           ]);
+          setAuthMode('backend');
           setUser(authUser);
           setIsAuthenticated(true);
           setIsLoading(false);
@@ -292,8 +339,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         // Fall back to stored offline credentials
       }
 
+      // Demo or offline session: always clear any stored backend token so an earlier user's token cannot be reused
       try {
-        await AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(authUser));
+        await clearStoredBackendToken();
+        const nextMode: AuthMode =
+          !isProduction && isDemoAccountRecord(account) ? 'demo' : 'offline';
+        await Promise.all([
+          AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(authUser)),
+          AsyncStorage.setItem(STORAGE_KEY_AUTH_MODE, nextMode)
+        ]);
+        setAuthMode(nextMode);
         setUser(authUser);
         setIsAuthenticated(true);
         setIsLoading(false);
@@ -333,6 +388,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
 
       let newId = generateUUID();
+      let backendToken: string | null = null;
       try {
         const authSignUpRes = await apiClient.auth.signUp({
           name: payload.name.trim(),
@@ -347,8 +403,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           newId = authSignUpRes.data.user.id;
         }
         if (authSignUpRes?.data?.access_token) {
-          apiClient.setAuthToken(authSignUpRes.data.access_token);
-          await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, authSignUpRes.data.access_token);
+          backendToken = authSignUpRes.data.access_token;
+          apiClient.setAuthToken(backendToken);
+          await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, backendToken);
         }
       } catch {
         try {
@@ -401,12 +458,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       };
 
       try {
+        const nextMode: AuthMode = backendToken ? 'backend' : 'offline';
+        if (!backendToken) {
+          await clearStoredBackendToken();
+        }
         await Promise.all([
           AsyncStorage.setItem(STORAGE_KEY_REGISTERED_USERS, JSON.stringify(updatedAccounts)),
-          AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(authUser))
+          AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(authUser)),
+          AsyncStorage.setItem(STORAGE_KEY_AUTH_MODE, nextMode)
         ]);
 
         setRegisteredUsers(updatedAccounts);
+        setAuthMode(nextMode);
         setUser(authUser);
         setIsAuthenticated(true);
         setIsLoading(false);
@@ -447,12 +510,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       await apiClient.auth.revoke().catch(() => {});
       await Promise.all([
         AsyncStorage.removeItem(STORAGE_KEY_AUTH_USER),
-        AsyncStorage.removeItem(STORAGE_KEY_AUTH_TOKEN)
+        AsyncStorage.removeItem(STORAGE_KEY_AUTH_TOKEN),
+        AsyncStorage.removeItem(STORAGE_KEY_AUTH_MODE)
       ]);
       apiClient.setAuthToken(null);
     } catch (err) {
       console.warn('Failed to remove auth user from AsyncStorage:', err);
     } finally {
+      setAuthMode(null);
       setUser(null);
       setIsAuthenticated(false);
       setError(null);
@@ -465,9 +530,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     apiClient.setOnUnauthorized(() => {
       Promise.all([
         AsyncStorage.removeItem(STORAGE_KEY_AUTH_USER),
-        AsyncStorage.removeItem(STORAGE_KEY_AUTH_TOKEN)
+        AsyncStorage.removeItem(STORAGE_KEY_AUTH_TOKEN),
+        AsyncStorage.removeItem(STORAGE_KEY_AUTH_MODE)
       ]).catch(() => {});
       apiClient.setAuthToken(null);
+      setAuthMode(null);
       setUser(null);
       setIsAuthenticated(false);
       setError('Your session expired. Please sign in again.');
@@ -611,6 +678,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         isAuthenticated,
         isLoading,
         error,
+        authMode,
+        isDemoSession: authMode === 'demo',
         signIn,
         resetPassword,
         signUp,

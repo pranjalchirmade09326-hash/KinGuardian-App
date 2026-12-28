@@ -204,11 +204,9 @@ async def _truncate_all_tables(dsn: str) -> None:
 def _block_dev_db_by_default() -> None:
     """Ensure InMemoryDb and dev DATABASE_URL are never used silently."""
     pool_mod.disable_in_memory_fallback()
-    dsn = _get_test_db_url()
-    if not dsn:
-        pool_mod.set_pool(
-            _DisabledTestPool("TEST_DATABASE_URL is unset; dev DB access is blocked.")
-        )
+    pool_mod.set_pool(
+        _DisabledTestPool("Direct DB access outside the `db` fixture is blocked.")
+    )
 
 
 @pytest.fixture(scope="session")
@@ -237,6 +235,7 @@ async def db(test_db_status: dict[str, Any]) -> AsyncGenerator[_TestPostgresPool
         pytest.skip(test_db_status["reason"])
 
     dsn = test_db_status["dsn"]
+    pool_mod.disable_in_memory_fallback()
     auth_mod._REVOKED_JTIS.clear()
     auth_mod._USER_SESSION_VERSIONS.clear()
     auth_mod._AUTH_TABLES_READY = False
@@ -249,6 +248,7 @@ async def db(test_db_status: dict[str, Any]) -> AsyncGenerator[_TestPostgresPool
         yield test_pool
     finally:
         await _truncate_all_tables(dsn)
+        pool_mod.disable_in_memory_fallback()
         pool_mod.set_pool(_DisabledTestPool("Test DB pool cleaned up outside test."))
 
 
@@ -415,7 +415,7 @@ def mock_externals(monkeypatch: pytest.MonkeyPatch) -> _ExternalMocks:
         monkeypatch.setattr(
             gemini_provider,
             "call_gemini_sync",
-            lambda q, p_name, bp, role="general", lang="en-IN": (
+            lambda q, p_name, bp, role="general", lang="en-IN", **_kw: (
                 (f"Mocked Gemini answer for {p_name} (BP {bp}).", "gemini-mock")
                 if state.ai_available
                 else None
@@ -424,7 +424,7 @@ def mock_externals(monkeypatch: pytest.MonkeyPatch) -> _ExternalMocks:
         monkeypatch.setattr(
             sarvam_provider,
             "call_sarvam_sync",
-            lambda q, p_name, bp, role="general", lang="en-IN": (
+            lambda q, p_name, bp, role="general", lang="en-IN", **_kw: (
                 (f"Mocked Sarvam answer for {p_name} ({lang}).", "sarvam-mock")
                 if state.ai_available
                 else None

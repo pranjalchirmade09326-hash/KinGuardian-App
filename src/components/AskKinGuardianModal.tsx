@@ -13,7 +13,34 @@ import { Sparkles, Send, X, FileText } from 'lucide-react-native';
 import { formatAIResponse } from '../utils/aiFormatter';
 import { apiClient } from '../services/api-client/client';
 import { AppContext } from '../store/AppContext';
+import { useAuth } from '../hooks/useAuth';
 import { A2UIMessage, A2UISurfaceRenderer } from './A2UISurfaceRenderer';
+
+const SUBJECT_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function buildDemoSampleAiResponse(
+  queryText: string,
+  subjectName: string,
+  currentBP: string
+): { answer: string; citations: string[]; suggestedFollowUps: string[] } {
+  const qLow = queryText.toLowerCase();
+  const emergencyNote =
+    'If this is urgent or a medical emergency, please call emergency services (112 or 108) right away.';
+  let detail = `Sample check for ${subjectName}: recent fictional demo readings show BP ${currentBP}, resting HR 72 bpm, and morning medication logged on schedule.`;
+  if (qLow.includes('medication') || qLow.includes('pill') || qLow.includes('medicine')) {
+    detail = `Sample medication view for ${subjectName}: Amlodipine 5mg (morning) is marked taken in fictional demo data; Atorvastatin 20mg is scheduled for 8:00 PM.`;
+  } else if (qLow.includes('appointment') || qLow.includes('doctor') || qLow.includes('visit')) {
+    detail = `Sample schedule for ${subjectName}: fictional demo calendar lists a Cardiology follow-up with Dr. Rao at Apollo Clinic tomorrow at 10:30 AM IST.`;
+  }
+  return {
+    answer: `Demo Mode Sample (Fictional Data — Offline)\n\n${detail}\n\n${emergencyNote}`,
+    citations: ['Demo Mode • Fictional Sample Data (No Server Call)'],
+    suggestedFollowUps: [
+      `How is ${subjectName}'s blood pressure trending?`,
+      `List ${subjectName}'s sample medications`
+    ]
+  };
+}
 
 interface ChatMessage {
   id: string;
@@ -40,6 +67,7 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
   currentSubject
 }) => {
   const context = useContext(AppContext);
+  const { authMode, isDemoSession } = useAuth();
   const primaryParentName = context?.primaryParentName || 'Dad';
   const secondaryParentName = context?.secondaryParentName || 'Mom';
   const coordinatorName = context?.coordinatorName || 'You';
@@ -111,27 +139,50 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
       if (apptsList) careContextParts.push(`Appointments: ${apptsList}`);
 
       let rawResult: any = null;
-      try {
-        const jsonRes = await apiClient.ai.ask({
-          query: text,
-          patientName: subjectName,
-          currentBP: context?.currentBP || '120/80 mmHg',
-          agentRole: 'general',
-          provider: 'auto',
-          language: 'auto',
-          subjectId: matchedParent?.backendSubjectId || undefined,
-          careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
-        });
-        rawResult = jsonRes?.data || jsonRes;
-      } catch (err: any) {
+      const backendSubjectId = matchedParent?.backendSubjectId;
+
+      if (isDemoSession || authMode === 'demo') {
+        rawResult = buildDemoSampleAiResponse(
+          text,
+          subjectName,
+          context?.currentBP || '120/80 mmHg'
+        );
+      } else if (authMode !== 'backend') {
         rawResult = {
-          answer:
-            err?.statusCode === 403 || err?.status === 403
-              ? 'Access restricted: Parent consent is required before AI can summarize this profile.'
-              : 'Unable to reach KinGuardian AI right now. Please verify the backend service is running and try again.',
+          answer: 'Reconnect and sign in again to use KinGuardian AI.',
           citations: [],
           suggestedFollowUps: []
         };
+      } else if (!backendSubjectId || !SUBJECT_UUID_REGEX.test(backendSubjectId)) {
+        rawResult = {
+          answer:
+            'No synced care profile is linked for this selection (missing subject ID). Please sync or select a parent profile and try again.',
+          citations: [],
+          suggestedFollowUps: []
+        };
+      } else {
+        try {
+          const jsonRes = await apiClient.ai.ask({
+            query: text,
+            patientName: subjectName,
+            currentBP: context?.currentBP || '120/80 mmHg',
+            agentRole: 'general',
+            provider: 'auto',
+            language: 'auto',
+            subjectId: backendSubjectId,
+            careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
+          });
+          rawResult = jsonRes?.data || jsonRes;
+        } catch (err: any) {
+          rawResult = {
+            answer:
+              err?.statusCode === 403 || err?.status === 403
+                ? 'Access restricted: Parent consent is required before AI can summarize this profile.'
+                : 'Unable to reach KinGuardian AI right now. Please verify the backend service is running and try again.',
+            citations: [],
+            suggestedFollowUps: []
+          };
+        }
       }
 
       // Format response to guarantee 100% human-readable natural language (ZERO raw JSON)

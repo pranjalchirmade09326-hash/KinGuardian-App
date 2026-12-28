@@ -19,11 +19,13 @@ def call_sarvam_sync(
     current_bp: str,
     agent_role: str = "general",
     language: str = "en-IN",
+    timeout_s: float | None = None,
 ) -> tuple[str, str] | None:
     sarvam_key = (os.getenv("SARVAM_API_KEY") or "").strip()
     if not sarvam_key:
         return None
 
+    effective_timeout = timeout_s if timeout_s is not None else float(os.getenv("LLM_CLIENT_TIMEOUT_S", "15.0"))
     system_prompt = build_clinical_system_prompt(patient_name, current_bp, agent_role, language)
     payload = {
         "model": "sarvam-105b",
@@ -44,7 +46,7 @@ def call_sarvam_sync(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
         choices = body.get("choices") or []
         if not choices:

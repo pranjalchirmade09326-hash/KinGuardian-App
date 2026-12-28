@@ -41,6 +41,14 @@ _ENFORCED_401_ROUTES: set[tuple[str, str]] = {
     ("PUT", "/api/v1/subjects/{subject_id}/medications/definition"),
     ("POST", "/api/v1/subjects/{subject_id}/medications/definition"),
     ("GET", "/api/v1/fhir/Patient/{subject_id}"),
+    ("POST", "/api/v1/ai/ask"),
+    ("POST", "/api/v1/ai/a2ui/stream"),
+    ("POST", "/api/v1/ai/appointment-prep"),
+    ("POST", "/api/v1/ai/confirm-fhir-write"),
+    ("POST", "/api/v1/ai/execute-action"),
+    ("GET", "/api/v1/ai/conversations"),
+    ("GET", "/api/v1/ai/conversations/{conversation_id}"),
+    ("POST", "/api/v1/ai/stt"),
 }
 
 # Routes checking auth manually inside handler AFTER Pydantic/DB steps (missing Depends(require_authenticated_session))
@@ -58,7 +66,6 @@ _HANDLER_ORDER_AUTH_ROUTES: set[tuple[str, str]] = {
 
 # Routes using optional auth (`if authorization:`) that silently bypass auth when header is omitted (BUG-002)
 _BUG_002_OPTIONAL_AUTH_ROUTES: set[tuple[str, str]] = {
-    ("POST", "/api/v1/ai/ask"),
     ("GET", "/api/v1/documents/references/{doc_id}"),
     ("GET", "/api/v1/families"),
     ("GET", "/api/v1/subjects"),

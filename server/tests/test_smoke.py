@@ -8,16 +8,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.app import create_app
+from src.db import pool as pool_mod
 from src.db.in_memory_db import InMemoryDb
-from src.db.pool import enable_in_memory_fallback
+from src.db.pool import disable_in_memory_fallback, enable_in_memory_fallback
 
 
 @pytest.fixture(autouse=True)
 def _reset_in_memory_db():
+    prev_pool = pool_mod._custom_pool
     InMemoryDb.get_instance().reset()
     enable_in_memory_fallback()
-    yield
-    InMemoryDb.get_instance().reset()
+    try:
+        yield
+    finally:
+        InMemoryDb.get_instance().reset()
+        disable_in_memory_fallback()
+        pool_mod.set_pool(prev_pool)
 
 
 def test_health_and_readiness_endpoints():

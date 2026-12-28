@@ -25,11 +25,13 @@ def call_gemini_sync(
     current_bp: str,
     agent_role: str = "general",
     language: str = "en-IN",
+    timeout_s: float | None = None,
 ) -> tuple[str, str] | None:
     api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
     if not api_key:
         return None
 
+    effective_timeout = timeout_s if timeout_s is not None else float(os.getenv("LLM_CLIENT_TIMEOUT_S", "12.0"))
     system_prompt = build_clinical_system_prompt(patient_name, current_bp, agent_role, language)
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
@@ -50,7 +52,7 @@ def call_gemini_sync(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             candidates = body.get("candidates") or []
             if not candidates:

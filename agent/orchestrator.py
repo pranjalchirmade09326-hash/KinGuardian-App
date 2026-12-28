@@ -18,6 +18,10 @@ class ClinicalAgentOrchestrator:
         provider: str = "auto",
         language: str = "en-IN",
         care_context: str | None = None,
+        bearer_token: str | None = None,
+        subject_id: str | None = None,
+        consent_verified: bool = False,
+        authorized_scopes: list[str] | None = None,
     ) -> dict | None:
         return await run_clinical_graph(
             query=query,
@@ -27,4 +31,8 @@ class ClinicalAgentOrchestrator:
             provider=provider,
             language=language,
             care_context=care_context,
+            bearer_token=bearer_token,
+            subject_id=subject_id,
+            consent_verified=consent_verified,
+            authorized_scopes=authorized_scopes,
         )

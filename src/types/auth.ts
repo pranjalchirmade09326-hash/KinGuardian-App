@@ -1,5 +1,7 @@
 export type UserRole = 'coordinator' | 'parent';
 
+export type AuthMode = 'backend' | 'demo' | 'offline';
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -22,6 +24,8 @@ export interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
+  authMode: AuthMode | null;
+  isDemoSession: boolean;
 }
 
 export interface SignUpPayload {

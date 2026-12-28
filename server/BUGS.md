@@ -9,20 +9,20 @@
 
 | ID | Test ID(s) | File:Line | Severity | Short Description |
 |---|---|---|---|---|
-| BUG-001 | `test_SEC_ROUTE_401_BUG_001_routes_without_auth`, `FAM-004`, `MED-002`, `APT-005`, `DOC-004`, `INS-004`, `PARENT-005`, `CHK-003`, `ERR-007` | `server/src/routes/*.py` | Critical | Endpoints exposed with zero authentication dependency |
-| BUG-002 | `test_SEC_ROUTE_401_BUG_002_routes_with_optional_auth`, `AI-004`, `AI-006`, `SEC-004` | `server/src/routes/ai.py`, `documents.py`, `care.py` | Critical | Optional auth (`if authorization:`) silently bypasses auth when header omitted |
+| BUG-001 | `test_SEC_ROUTE_401_BUG_001_routes_without_auth`, `FAM-004`, `MED-002`, `APT-005`, `DOC-004`, `INS-004`, `PARENT-005`, `CHK-003`, `ERR-007` | `server/src/routes/*.py` | Critical | Endpoints exposed with zero authentication dependency (`ai.py` fixed; remaining routes open) |
+| BUG-002 | `test_SEC_ROUTE_401_BUG_002_routes_with_optional_auth`, `AI-004`, `AI-006`, `SEC-004` | `server/src/routes/documents.py`, `care.py` (`ai.py` fixed) | Critical | Optional auth (`if authorization:`) silently bypasses auth when header omitted |
 | BUG-003 | FHIR-001, SEC-003, COORD-003, E2E-001, E2E-002 | `server/src/routes/fhir.py`, `care.py`, `ai.py`, `users.py` | High | Missing DB tables/columns queried at runtime (`wearable_snapshots`, `health_alerts`, `profiles`, `medications`, `appointments`, `medical_documents`, `alembic_version`, missing columns) |
 | BUG-004 | All DB routes | `server/src/routes/auth.py`, `care.py`, `documents.py`, `ai.py`, `users.py` | Medium | Runtime DDL (`CREATE TABLE` / `ALTER TABLE`) executed inside HTTP request handlers |
 | BUG-005 | AUTH-003, SEC-ROUTE-401 | `server/src/routes/auth.py:60-71,252-298` | High | Token/session revocation fails open on DB error and uses process-local sets |
 | BUG-006 | E2E-001, E2E-002, MED-002, ERR-003 | `server/src/routes/care.py`, `documents.py`, `fhir.py`, `iot.py` | High | `outbox_events` inserted as `pending` are never consumed or published |
 | BUG-007 | AI-006 | `server/src/routes/ai.py:135-149` | Critical | AI prompt-injection guard is a static lowercase substring keyword list on `query` only |
-| BUG-008 | AUTH-001, AUTH-002, FAM-004, MED-007, APT-005, DOC-004, FHIR-001, SEC-004 | `server/src/middleware/errors.py:17`, `auth.py`, `care.py`, `documents.py`, `fhir.py`, `ai.py` | Critical | `AppError` constructor argument order mismatch (`(msg, status, code)` vs `(status, code, msg)`) causes 500 crash |
-| BUG-009 | APT-005, DOC-004, ERR-007, SEC-CLIENT-APPROVAL | `server/src/routes/ai.py:582`, `documents.py:525,618` | Critical | Client-sent `approved`, `actor_id`, `confirmed_by_user` trusted without auth; no idempotency on clinical writes |
-| BUG-010 | AI-004, MED-007, SEC-004, E2E-006, SEC-CONSENT-EXPIRY | `server/src/routes/care.py:3101`, `fhir.py:494`, `ai.py:186-252` | Critical | Consent default-deny and expiry checks missing/bypassed across data, FHIR write, and AI routes |
+| BUG-008 | AUTH-001, AUTH-002, FAM-004, MED-007, APT-005, DOC-004, FHIR-001, SEC-004 | `server/src/middleware/errors.py:17`, `auth.py`, `care.py`, `documents.py`, `fhir.py` (`ai.py` fixed) | Critical | `AppError` constructor argument order mismatch (`(msg, status, code)` vs `(status, code, msg)`) causes 500 crash |
+| BUG-009 | APT-005, DOC-004, ERR-007, SEC-CLIENT-APPROVAL | `server/src/routes/documents.py:525,618` (`ai.py` fixed) | Critical | Client-sent `approved`, `actor_id`, `confirmed_by_user` trusted without auth; no idempotency on clinical writes |
+| BUG-010 | AI-004, MED-007, SEC-004, E2E-006, SEC-CONSENT-EXPIRY | `server/src/routes/care.py:3101`, `fhir.py:494` (`ai.py` fixed) | Critical | Consent default-deny and expiry checks missing/bypassed across data and FHIR write routes |
 | BUG-011 | COORD-003, PARENT-005, CHK-003, E2E-001 | `server/src/routes/care.py:542,802` | High | `get_family_home` checks `"not well"` instead of `"not_well"`; `get_family_dashboard` has `NameError` (`subject_by_id`) |
 | BUG-012 | FHIR-001, SEC-003, SEC-004 | `server/src/routes/fhir.py:183,196,770` | High | FHIR access & AllergyIntolerance query non-existent columns (`care_subjects.user_id`, `emergency_notes`, `care_grants.subject_id`) |
-| BUG-013 | `COORD-003`, `MED-002`, `E2E-002`, `E2E-007`, `E2E-008` | `server/src/routes/care.py:661,1237,1409,1500`, `ai.py:207`, `documents.py:364`, `fhir.py:494` | Critical | `consents` has `granted_at` not `created_at`; `ORDER BY created_at DESC` raises `UndefinedColumn` (500) |
-| BUG-014 | `SEC-001`, `SEC-002`, `MED-004`, `FHIR-004`, `AI-002` | `server/src/routes/care.py:1595,2362,2367,2390,2395,2668,3236,3494`, `ai.py:315`, `fhir.py:412` | High | Other SRD tables (`wellbeing_checkins`, `medication_adherence`) lack `created_at`/`updated_at` queried by routes |
+| BUG-013 | `COORD-003`, `MED-002`, `E2E-002`, `E2E-007`, `E2E-008` | `server/src/routes/care.py:661,1237,1409,1500`, `documents.py:364`, `fhir.py:494` (`ai.py` fixed) | Critical | `consents` has `granted_at` not `created_at`; `ORDER BY created_at DESC` raises `UndefinedColumn` (500) |
+| BUG-014 | `SEC-001`, `SEC-002`, `MED-004`, `FHIR-004`, `AI-002` | `server/src/routes/care.py:1595,2362,2367,2390,2395,2668,3236,3494`, `fhir.py:412` (`ai.py` fixed) | High | Other SRD tables (`wellbeing_checkins`, `medication_adherence`) lack `created_at`/`updated_at` queried by routes |
 
 ---
 
@@ -36,7 +36,7 @@
   - `server/src/routes/contacts.py:16-39` (all 3 `/api/v1/contacts*` routes)
   - `server/src/routes/alerts.py:24-91` (all 8 `/api/v1/alerts*` routes)
   - `server/src/routes/iot.py:35-107` (`/api/v1/iot/devices/register`, `/api/v1/iot/medication-intake`)
-  - `server/src/routes/ai.py:455,581,627` (`/api/v1/ai/appointment-prep`, `/api/v1/ai/execute-action`, `/api/v1/ai/stt`)
+  - *(Fixed)* `server/src/routes/ai.py` — now enforces router-level `Depends(require_authenticated_session)` across all 8 `/api/v1/ai/*` routes
   - `server/src/routes/documents.py:56,156,260,285,446,524,617` (`/validate-upload`, `POST/GET /references`, `/process`, `/extract`, `/approve-candidates`, `/share-summary`)
   - `server/src/routes/care.py:279,431,454,840,870,880,902,977,1051,1082,1111,1269,1374,1574,1635,1701,1768,2729,2755,2770,2780,2787,2821,2912,2954,3004,3017,3046,3270,3301,3322,3379,3459` (families create/members, subjects create, insights, appointments, check-ins POST, adherence GET/POST, evaluate-overdue, consents CRUD/revoke, notifications, audit, wearables, invitations, caregivers)
   - `server/whatsapp_webhook_server.py` (all `/api/v1/whatsapp/*`, `/whatsapp/*`, `/webhook`, `/api/*` routes)
@@ -49,7 +49,7 @@
 - **ID:** BUG-002
 - **Test ID:** `test_SEC_ROUTE_401_all_routes_require_auth`, `test_AI_004_cross_subject_query_denied`, `test_SEC_004_revoked_consent_denies_emergency_summary`
 - **File:Line:**
-  - `server/src/routes/ai.py:186` (`POST /api/v1/ai/ask`)
+  - *(Fixed)* `server/src/routes/ai.py` (`POST /api/v1/ai/ask`) — now enforces router-level `Depends(require_authenticated_session)` and subject consent
   - `server/src/routes/documents.py:322` (`GET /api/v1/documents/references/{doc_id}`)
   - `server/src/routes/care.py:320` (`GET /api/v1/families`)
   - `server/src/routes/care.py:1098` (`GET /api/v1/subjects`)
@@ -90,7 +90,7 @@
 ### BUG-004: DDL (`CREATE TABLE` / `ALTER TABLE`) executed at HTTP request time
 - **ID:** BUG-004
 - **Test ID:** All integration tests
-- **File:Line:** `server/src/routes/auth.py:32-57,123-136`, `server/src/routes/care.py:22-94,571-611,1119,1806,1975,2057,2151-2210,2826-2846,2919`, `server/src/routes/documents.py:114-140,208-222,468,557-562`, `server/src/routes/ai.py:61-84`, `server/src/routes/users.py:82,90`
+- **File:Line:** `server/src/routes/auth.py:32-57,123-136`, `server/src/routes/care.py:22-94,571-611,1119,1806,1975,2057,2151-2210,2826-2846,2919`, `server/src/routes/documents.py:114-140,208-222,468,557-562`, `server/src/routes/ai.py` (`_ensure_ai_chat_tables`, plus `_authorize_requested_subject`/`_has_active_subject_consent` calling `_ensure_memberships_table()` / `_ensure_appointments_table()` / `_ensure_document_references_table()` / `_ensure_insights_table()` until `consents.expires_at` and helper tables move into migrations), `server/src/routes/users.py:82,90`
 - **Repro:** Inspect route handlers and run migrations-only schema initialization (`migrations/*.sql` + `srd_schema.sql`).
 - **Expected:** All schema objects exist via declarative migrations before app startup; HTTP handlers never run DDL.
 - **Actual:** Handlers execute `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` on request paths, causing lock contention, race conditions, and masked failures via `except Exception: pass`.

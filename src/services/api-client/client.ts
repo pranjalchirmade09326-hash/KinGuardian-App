@@ -770,7 +770,12 @@ export class DrGodlyApiClient {
         timeoutMs: 45000
       }),
 
-    stt: (payload: { audio_base64: string; mime_type?: string; language_code?: string }) =>
+    stt: (payload: {
+      subject_id: string;
+      audio_base64: string;
+      mime_type?: string;
+      language_code?: string;
+    }) =>
       this.request<ApiResponse<{ transcript: string; language_code?: string }>>(
         'POST',
         '/api/v1/ai/stt',

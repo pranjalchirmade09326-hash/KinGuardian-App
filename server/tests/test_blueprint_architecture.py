@@ -70,19 +70,44 @@ def test_jevgate_rejects_clinical_facts_allows_preferences():
     assert any("Hindi" in m for m in recalled)
 
 
-def test_confirm_fhir_write_requires_approval_and_commits():
+def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatch):
+    from src.db.in_memory_db import QueryResult
+    from src.routes import ai as ai_mod
+
+    dad_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+    fam_id = "33333333-3333-4333-8333-333333333333"
+    anjali_id = "11111111-1111-4111-8111-111111111111"
+
+    async def _fake_query(sql: str, _params=None):
+        low = sql.lower()
+        if "from care_subjects" in low:
+            return QueryResult(
+                rows=[{"id": dad_id, "family_id": fam_id, "name": "Ramesh Sharma", "relationship": "Father", "phone": "919270756299"}],
+                row_count=1,
+            )
+        if "from consents" in low and "select" in low:
+            return QueryResult(
+                rows=[{"id": "c-1", "subject_id": dad_id, "grantee_user_id": anjali_id, "scope": "full_care", "status": "active", "revoked_at": None, "expires_at": None}],
+                row_count=1,
+            )
+        return QueryResult(rows=[], row_count=0)
+
+    monkeypatch.setattr(ai_mod, "query", _fake_query)
+    headers = {"Authorization": f"Bearer {make_token('anjali')}"}
     client = TestClient(app)
     r_denied = client.post(
         "/api/v1/ai/confirm-fhir-write",
-        json={"resource_type": "Observation", "subject_id": "dad", "approved": False},
+        headers=headers,
+        json={"resource_type": "Observation", "subject_id": dad_id, "approved": False},
     )
     assert r_denied.status_code == 403
 
     r_ok = client.post(
         "/api/v1/ai/confirm-fhir-write",
+        headers=headers,
         json={
             "resource_type": "Observation",
-            "subject_id": "dad",
+            "subject_id": dad_id,
             "approved": True,
             "resource_payload": {"status": "final", "valueString": "BP 120/80 mmHg"},
         },
