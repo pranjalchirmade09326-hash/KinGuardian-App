@@ -10,6 +10,10 @@ Three FHIR `ValueSet` files for `ServiceRequest.code`, all LOINC (`http://loinc.
 
 **Status: draft.** The list comes from the clinic's public profiles plus tests typical for a gastro and liver clinic. The clinic has not confirmed it. When it does, edit the two small files and regenerate or edit the combined file the same way.
 
+## Medicines
+
+The medicine list (`ValueSet-kumaran-medications.json`) and the `Medication` resources are made from a sheet by a script; see `medications/README.md`.
+
 ## Codes are checked
 
 Every code and name was read from `terminology_data/LoincTableCore.csv` (the same file `just terminology-loinc` loads): each code exists, is ACTIVE or TRIAL, and appears once. Names are LOINC's `LONG_COMMON_NAME`, not typed by hand.
@@ -115,6 +119,8 @@ ChargeItemDefinition is the one resource this server serves in **FHIR R5**, beca
 **The prices are DRAFT**, typical of private diagnostic centres in India, so the demo shows real-looking numbers. The clinic's own rates replace them: edit `amount.value` in the file and run the seed with `--update`.
 
 The seed (`just kumaran-definitions-seed`) writes the prices after the tests and checks, before touching the database, that every ActivityDefinition has exactly one price and every price points at a test that exists, so the two cannot drift apart. Add a test: add its ActivityDefinition file and its charge file together.
+
+**Medicines have prices the same way.** Each of the 87 coded medicines has exactly one `charge-med-<id>.json` whose `instance` is `Medication/<id>` (found with `GET /charge-item-definitions/?instance=Medication/<id>`). The amount is per ONE unit (tablet, capsule, vial, sachet, bag or bottle; the price line says which: "Price per tablet"). These files are made by `just kumaran-medications-build` from `medications/prices.csv` (draft prices, to be replaced by the clinic's rates), and the seed writes the medicines BEFORE the prices, so the links resolve. The check above covers medicines too: a Medication with no price, or a price with no medicine, stops the seed.
 
 ## Names and descriptions of each code (`designation`)
 

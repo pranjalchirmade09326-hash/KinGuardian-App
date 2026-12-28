@@ -403,9 +403,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           newId = authSignUpRes.data.user.id;
         }
         if (authSignUpRes?.data?.access_token) {
-          backendToken = authSignUpRes.data.access_token;
-          apiClient.setAuthToken(backendToken);
-          await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, backendToken);
+          const token = String(authSignUpRes.data.access_token);
+          backendToken = token;
+          apiClient.setAuthToken(token);
+          await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, token);
         }
       } catch {
         try {

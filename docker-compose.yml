@@ -133,15 +133,17 @@ services:
 
   fhir-mcp:
     build:
-      context: ./fhir-server
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: server/Dockerfile
     container_name: kinguardian-fhir-mcp
     profiles: ['mcp']
     restart: unless-stopped
+    command: ['python', '-m', 'agent.fhir_mcp_server']
     depends_on:
       fhir-server:
         condition: service_healthy
     environment:
+      PYTHONPATH: /app
       FHIR_SERVER_URL: http://fhir-server:8000
       PORT: '8002'
     ports:

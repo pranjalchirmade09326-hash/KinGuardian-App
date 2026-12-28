@@ -209,8 +209,7 @@ async def test_E2E_006_consent_revoked_mid_workflow(
         headers=anjali_headers,
         json={"query": "How is Dad doing?", "patientName": "Ramesh Sharma", "subjectId": dad_id},
     )
-    assert ai_resp.status_code == 200
-    assert ai_resp.json()["data"].get("access_limited") is True
+    assert ai_resp.status_code == 403
 
     doc_open = await client.get(
         f"/api/v1/documents/references/{doc_id}/open", headers=anjali_headers

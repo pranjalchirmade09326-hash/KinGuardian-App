@@ -212,7 +212,10 @@ export default function CoordinatorAskRoute() {
               const b64 = String(reader.result || '').split(',')[1];
               if (!b64) return;
               try {
+                const activePerson =
+                  context.people.find((p) => p.id === context.currentPersonId) || context.people[0];
                 const stt = await apiClient.ai.stt({
+                  subject_id: activePerson?.backendSubjectId || context.currentPersonId || 'dad',
                   audio_base64: b64,
                   mime_type: recorder.mimeType || 'audio/webm'
                 });

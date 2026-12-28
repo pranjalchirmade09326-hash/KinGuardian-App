@@ -266,7 +266,11 @@ export default function ParentVoiceRoute() {
                 reader.readAsDataURL(audioBlob);
               });
 
+              const activePerson =
+                context.people.find((p) => p.id === context.currentPersonId || p.id === 'dad') ||
+                context.people[0];
               const sttRes = await apiClient.ai.stt({
+                subject_id: activePerson?.backendSubjectId || context.currentPersonId || 'dad',
                 audio_base64: base64Data,
                 mime_type: blobType.split(';')[0] || 'audio/webm',
                 language_code: 'unknown'
