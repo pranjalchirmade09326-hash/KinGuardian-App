@@ -15,6 +15,11 @@ import { apiClient } from '../services/api-client/client';
 import { AppContext } from '../store/AppContext';
 import { useAuth } from '../hooks/useAuth';
 import { A2UIMessage, A2UISurfaceRenderer } from './A2UISurfaceRenderer';
+import {
+  buildClinicalA2UISurface,
+  dispatchA2UIAction,
+  parseA2UIStream
+} from '../services/a2ui/a2uiService';
 
 const SUBJECT_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -141,44 +146,39 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
       let rawResult: any = null;
       const backendSubjectId = matchedParent?.backendSubjectId;
 
-      if (isDemoSession || authMode === 'demo') {
-        rawResult = buildDemoSampleAiResponse(
-          text,
-          subjectName,
-          context?.currentBP || '120/80 mmHg'
-        );
-      } else if (authMode !== 'backend') {
-        rawResult = {
-          answer: 'Reconnect and sign in again to use KinGuardian AI.',
-          citations: [],
-          suggestedFollowUps: []
-        };
-      } else if (!backendSubjectId || !SUBJECT_UUID_REGEX.test(backendSubjectId)) {
-        rawResult = {
-          answer:
-            'No synced care profile is linked for this selection (missing subject ID). Please sync or select a parent profile and try again.',
-          citations: [],
-          suggestedFollowUps: []
-        };
-      } else {
-        try {
-          const jsonRes = await apiClient.ai.ask({
-            query: text,
-            patientName: subjectName,
-            currentBP: context?.currentBP || '120/80 mmHg',
-            agentRole: 'general',
-            provider: 'auto',
-            language: 'auto',
-            subjectId: backendSubjectId,
-            careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
-          });
-          rawResult = jsonRes?.data || jsonRes;
-        } catch (err: any) {
+      try {
+        const jsonRes = await apiClient.ai.ask({
+          query: text,
+          patientName: subjectName,
+          currentBP: context?.currentBP || '120/80 mmHg',
+          agentRole: 'general',
+          provider: 'auto',
+          language: 'auto',
+          subjectId:
+            backendSubjectId && SUBJECT_UUID_REGEX.test(backendSubjectId)
+              ? backendSubjectId
+              : undefined,
+          careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
+        });
+        rawResult = jsonRes?.data || jsonRes;
+      } catch (err: any) {
+        if (err?.statusCode === 403 || err?.status === 403) {
           rawResult = {
             answer:
-              err?.statusCode === 403 || err?.status === 403
-                ? 'Access restricted: Parent consent is required before AI can summarize this profile.'
-                : 'Unable to reach KinGuardian AI right now. Please verify the backend service is running and try again.',
+              'Access restricted: Parent consent is required before AI can summarize this profile.',
+            citations: [],
+            suggestedFollowUps: []
+          };
+        } else if (isDemoSession || authMode === 'demo') {
+          rawResult = buildDemoSampleAiResponse(
+            text,
+            subjectName,
+            context?.currentBP || '120/80 mmHg'
+          );
+        } else {
+          rawResult = {
+            answer:
+              'Unable to reach KinGuardian AI right now. Please verify your connection and try again.',
             citations: [],
             suggestedFollowUps: []
           };
@@ -198,8 +198,11 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
           citations: formatted.citations,
           suggestedFollowUps: formatted.suggestedFollowUps,
           a2uiMessages: Array.isArray(rawResult?.a2ui_messages)
-            ? rawResult.a2ui_messages
-            : undefined
+            ? parseA2UIStream(rawResult.a2ui_messages)
+            : buildClinicalA2UISurface({
+                query: text,
+                patientName: subjectName
+              })
         };
 
         setMessages((prev) => [...prev, aiMsg]);
@@ -296,7 +299,25 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
                 </Text>
 
                 {isAi && m.a2uiMessages && m.a2uiMessages.length > 0 && (
-                  <A2UISurfaceRenderer messages={m.a2uiMessages} compact />
+                  <A2UISurfaceRenderer
+                    messages={m.a2uiMessages}
+                    onAction={async (actionName, actionCtx) => {
+                      const res = await dispatchA2UIAction(actionName, actionCtx);
+                      setMessages((prev) => [
+                        ...prev,
+                        {
+                          id: `ai-action-${Date.now()}`,
+                          sender: 'ai',
+                          senderName: 'KinGuardian AI',
+                          text: res.message,
+                          timestamp: new Date().toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })
+                        }
+                      ]);
+                    }}
+                  />
                 )}
 
                 {/* Citations */}

@@ -10,7 +10,9 @@
  * 3. Offline Resilience: Mock service simulates production bezs-agent responses with deterministic delays.
  */
 
+import { GoogleGenAI } from '@google/genai';
 import { AIInsight } from '../types';
+import { A2UIMessage, buildClinicalA2UISurface } from './a2ui/a2uiService';
 
 /**
  * Standard structured response payload returned by KinGuardian AI.
@@ -20,6 +22,8 @@ export interface AIResponse {
   answer: string;
   /** Primary record citations and device attributions providing evidence */
   citations: string[];
+  /** Optional A2UI surface messages for generative UI rendering */
+  a2uiMessages?: A2UIMessage[];
 }
 
 /**
@@ -70,7 +74,8 @@ export class MockAIService implements AIService {
       return {
         answer:
           "I noticed Dad's evening blood pressure shows a slight systolic variance (138/88 mmHg). The data shows this is different from Dad's usual pattern. This correlates with the current Chennai midday heatwave index (39°C). You may want to discuss this with his doctor.",
-        citations: ['Omron Blood Pressure Hub (12 readings)', 'Chennai Meteorological Index']
+        citations: ['Omron Blood Pressure Hub (12 readings)', 'Chennai Meteorological Index'],
+        a2uiMessages: buildClinicalA2UISurface({ query: question })
       };
     }
 
@@ -78,7 +83,8 @@ export class MockAIService implements AIService {
       return {
         answer:
           "I noticed Dad's medication compliance is at 92%. Amlodipine 5mg was taken at 8:15 AM. Atorvastatin 20mg is scheduled for 8:00 PM. The data shows this is consistent with his usual pattern.",
-        citations: ['Caregiver Priya Manual Logs', 'Pillbox Sync Sensor']
+        citations: ['Caregiver Priya Manual Logs', 'Pillbox Sync Sensor'],
+        a2uiMessages: buildClinicalA2UISurface({ query: question })
       };
     }
 
@@ -86,14 +92,16 @@ export class MockAIService implements AIService {
       return {
         answer:
           'I noticed Dad has an upcoming Cardiology Consultation with Dr. Sharma at Apollo Hospital Chennai scheduled for tomorrow at 4:00 PM IST.',
-        citations: ['Apollo Hospital Portal Integration']
+        citations: ['Apollo Hospital Portal Integration'],
+        a2uiMessages: buildClinicalA2UISurface({ query: question })
       };
     }
 
     return {
       answer:
         "I noticed Ramesh's and Lakshmi's active health metrics: all medications are confirmed, and steps are recovering. The data shows no critical anomalies are detected in active sensor loops. You may want to discuss any changes with their doctor.",
-      citations: ['Apple Health Step Logs', 'Dexcom Glycemic CGM Stream']
+      citations: ['Apple Health Step Logs', 'Dexcom Glycemic CGM Stream'],
+      a2uiMessages: buildClinicalA2UISurface({ query: question })
     };
   }
 
@@ -144,4 +152,54 @@ export class MockAIService implements AIService {
       ]
     };
   }
+}
+
+export async function askGeminiDirect(payload: {
+  query: string;
+  patientName: string;
+  currentBP: string;
+  subjectId?: string;
+  careContext?: string;
+}): Promise<{
+  answer: string;
+  citations: string[];
+  a2ui_messages: A2UIMessage[];
+}> {
+  const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
+  if (!apiKey || apiKey === 'your_mock_gemini_api_key_here') {
+    throw new Error('EXPO_PUBLIC_GEMINI_API_KEY is not configured');
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
+  const prompt = [
+    `You are KinGuardian AI, an empathetic cross-border elder care assistant.`,
+    `Patient: ${payload.patientName}`,
+    `Current BP: ${payload.currentBP}`,
+    payload.careContext ? `Context:\n${payload.careContext}` : '',
+    `Question: ${payload.query}`,
+    `Give a concise, reassuring answer (2-4 sentences) and remind the family to consult their physician for medical decisions.`
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-3.5-flash-lite',
+    contents: prompt
+  });
+
+  const answer = (response.text || '').trim();
+  if (!answer) {
+    throw new Error('Empty response from Gemini');
+  }
+
+  return {
+    answer,
+    citations: ['Google Gemini 3.5 Flash Lite', 'KinGuardian Care Context'],
+    a2ui_messages: buildClinicalA2UISurface({
+      query: payload.query,
+      patientName: payload.patientName,
+      subjectId: payload.subjectId,
+      currentBP: payload.currentBP
+    })
+  };
 }

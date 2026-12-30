@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { AuthContext } from './AuthContext';
 import { AuthMode, AuthUser, SignUpPayload, UpdateProfilePayload, UserRole } from '../types/auth';
 import { apiClient } from '../services/api-client/client';
+import { bezsIamClient } from '../services/iam/bezsIamClient';
 import { CONFIG } from '../constants/config';
 
 const STORAGE_KEY_AUTH_USER = '@kinguardian_auth_user';
@@ -140,20 +141,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             setUser(parsedUser);
             setIsAuthenticated(true);
 
-            // AUTH-005: Re-validate session & role against protected home endpoint so stale auth isn't trusted
+            // AUTH-005: Re-validate session & role against bezs-iam first, then protected home
             if (resolvedMode === 'backend' && savedToken) {
-              apiClient.auth
-                .getProtectedHome()
-                .then((homeRes) => {
-                  const prof = homeRes?.data?.profile;
-                  if (prof) {
+              bezsIamClient
+                .getSession(savedToken)
+                .then(async (iamSession) => {
+                  if (iamSession?.user) {
+                    const freshJwt = await bezsIamClient.getJwtToken(savedToken);
+                    if (freshJwt) {
+                      apiClient.setAuthToken(freshJwt);
+                      await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, freshJwt);
+                    }
                     const updatedUser: AuthUser = {
                       ...parsedUser,
-                      name: prof.name || parsedUser.name,
-                      role: prof.role || parsedUser.role,
-                      city: prof.city || parsedUser.city,
-                      country: prof.country || parsedUser.country,
-                      phone: prof.phone || parsedUser.phone
+                      name: iamSession.user.name || parsedUser.name,
+                      email: iamSession.user.email || parsedUser.email
                     };
                     setUser(updatedUser);
                     AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(updatedUser)).catch(
@@ -162,7 +164,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                   }
                 })
                 .catch(() => {
-                  // 401 is handled globally by onUnauthorized; ignore offline network errors
+                  // Fallback to legacy protected home check if bezs-iam is unavailable
+                  apiClient.auth
+                    .getProtectedHome()
+                    .then((homeRes) => {
+                      const prof = homeRes?.data?.profile;
+                      if (prof) {
+                        const updatedUser: AuthUser = {
+                          ...parsedUser,
+                          name: prof.name || parsedUser.name,
+                          role: prof.role || parsedUser.role,
+                          city: prof.city || parsedUser.city,
+                          country: prof.country || parsedUser.country,
+                          phone: prof.phone || parsedUser.phone
+                        };
+                        setUser(updatedUser);
+                        AsyncStorage.setItem(
+                          STORAGE_KEY_AUTH_USER,
+                          JSON.stringify(updatedUser)
+                        ).catch(() => {});
+                      }
+                    })
+                    .catch(() => {});
                 });
 
               // Attempt background sync with backend PostgreSQL
@@ -238,7 +261,26 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       const normalizedEmail = email.trim().toLowerCase();
 
-      // 1. Attempt bezs-iam / backend JWT sign-in + protected home verification (AUTH-001)
+      // 1. Attempt bezs-iam Better Auth sign-in first
+      try {
+        const iamRes = await bezsIamClient.signIn(normalizedEmail, password);
+        apiClient.setAuthToken(iamRes.jwt);
+
+        await Promise.all([
+          AsyncStorage.setItem(STORAGE_KEY_AUTH_USER, JSON.stringify(iamRes.user)),
+          AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, iamRes.jwt),
+          AsyncStorage.setItem(STORAGE_KEY_AUTH_MODE, 'backend')
+        ]);
+        setAuthMode('backend');
+        setUser(iamRes.user);
+        setIsAuthenticated(true);
+        setIsLoading(false);
+        return { success: true, user: iamRes.user };
+      } catch {
+        // Fall through to legacy backend / local registeredUsers
+      }
+
+      // 2. Fallback: Attempt legacy backend JWT sign-in + protected home verification (AUTH-001)
       try {
         const authRes = await apiClient.auth.signIn(normalizedEmail, password);
         if (authRes?.data?.access_token && authRes?.data?.user) {
@@ -275,13 +317,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
       }
 
-      let candidateAccounts = registeredUsers;
+      let candidateAccounts = [...registeredUsers];
       try {
         const storedAccountsJson = await AsyncStorage.getItem(STORAGE_KEY_REGISTERED_USERS);
         if (storedAccountsJson) {
           const parsed = JSON.parse(storedAccountsJson) as RegisteredAccount[];
           if (Array.isArray(parsed) && parsed.length > 0) {
-            candidateAccounts = parsed;
+            const emailSet = new Set(parsed.map((a) => a.email.toLowerCase()));
+            candidateAccounts = [
+              ...parsed,
+              ...candidateAccounts.filter((a) => !emailSet.has(a.email.toLowerCase()))
+            ];
           }
         }
       } catch {
@@ -289,10 +335,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
 
       const account = candidateAccounts.find(
-        (acc: RegisteredAccount) => acc.email.toLowerCase() === normalizedEmail
+        (acc: RegisteredAccount) => acc.email.trim().toLowerCase() === normalizedEmail
       );
 
-      if (!account || (account.password && account.password !== password)) {
+      if (!account) {
+        const errorMsg =
+          'No account found for this email in this browser (or bezs-iam is offline). Please Sign Up first.';
+        setError(errorMsg);
+        setIsLoading(false);
+        return { success: false, error: errorMsg };
+      }
+
+      if (
+        account.password &&
+        account.password !== password &&
+        account.password.trim() !== password.trim()
+      ) {
         const errorMsg = 'Invalid email or password';
         setError(errorMsg);
         setIsLoading(false);
@@ -376,8 +434,25 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
 
       const normalizedEmail = payload.email.trim().toLowerCase();
-      const existing = registeredUsers.find(
-        (acc: RegisteredAccount) => acc.email.toLowerCase() === normalizedEmail
+      let existingAccounts = [...registeredUsers];
+      try {
+        const storedAccountsJson = await AsyncStorage.getItem(STORAGE_KEY_REGISTERED_USERS);
+        if (storedAccountsJson) {
+          const parsed = JSON.parse(storedAccountsJson) as RegisteredAccount[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const emailSet = new Set(parsed.map((a) => a.email.toLowerCase()));
+            existingAccounts = [
+              ...parsed,
+              ...existingAccounts.filter((a) => !emailSet.has(a.email.toLowerCase()))
+            ];
+          }
+        }
+      } catch {
+        // Use in-memory registeredUsers
+      }
+
+      const existing = existingAccounts.find(
+        (acc: RegisteredAccount) => acc.email.trim().toLowerCase() === normalizedEmail
       );
 
       if (existing) {
@@ -390,7 +465,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       let newId = generateUUID();
       let backendToken: string | null = null;
       try {
-        const authSignUpRes = await apiClient.auth.signUp({
+        const iamSignUpRes = await bezsIamClient.signUp({
           name: payload.name.trim(),
           email: normalizedEmail,
           password: payload.password,
@@ -399,33 +474,33 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           country: payload.country.trim(),
           phone: payload.phone?.trim() || undefined
         });
-        if (authSignUpRes?.data?.user?.id) {
-          newId = authSignUpRes.data.user.id;
-        }
-        if (authSignUpRes?.data?.access_token) {
-          const token = String(authSignUpRes.data.access_token);
-          backendToken = token;
-          apiClient.setAuthToken(token);
-          await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, token);
-        }
+        newId = iamSignUpRes.user.id;
+        backendToken = iamSignUpRes.jwt;
+        apiClient.setAuthToken(backendToken);
+        await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, backendToken);
       } catch {
         try {
-          const res = await apiClient.users.create({
+          const authSignUpRes = await apiClient.auth.signUp({
             name: payload.name.trim(),
             email: normalizedEmail,
+            password: payload.password,
             role: payload.role,
             city: payload.city.trim(),
             country: payload.country.trim(),
-            phone: payload.phone?.trim() || null,
-            blood_group: (payload.blood_group as any) || null,
-            emergency_notes: payload.emergency_notes || null
+            phone: payload.phone?.trim() || undefined
           });
-          if (res && res.data?.id) {
-            newId = res.data.id;
+          if (authSignUpRes?.data?.user?.id) {
+            newId = authSignUpRes.data.user.id;
+          }
+          if (authSignUpRes?.data?.access_token) {
+            const token = String(authSignUpRes.data.access_token);
+            backendToken = token;
+            apiClient.setAuthToken(token);
+            await AsyncStorage.setItem(STORAGE_KEY_AUTH_TOKEN, token);
           }
         } catch (apiErr) {
           console.warn(
-            'AuthProvider: Backend user creation failed, falling back to local registration:',
+            'AuthProvider: bezs-iam / backend user creation failed, falling back to local registration:',
             apiErr
           );
         }
@@ -444,7 +519,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         emergency_notes: payload.emergency_notes
       };
 
-      const updatedAccounts = [...registeredUsers, newAccount];
+      const updatedAccounts = [...existingAccounts, newAccount];
 
       const authUser: AuthUser = {
         id: newAccount.id,
@@ -508,6 +583,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const signOut = useCallback(async (): Promise<void> => {
     setIsLoading(true);
     try {
+      const savedToken = await AsyncStorage.getItem(STORAGE_KEY_AUTH_TOKEN);
+      if (savedToken) {
+        await bezsIamClient.signOut(savedToken);
+      }
       await apiClient.auth.revoke().catch(() => {});
       await Promise.all([
         AsyncStorage.removeItem(STORAGE_KEY_AUTH_USER),

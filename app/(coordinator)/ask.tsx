@@ -10,6 +10,11 @@ import { formatAIResponse, generateIntelligentHealthcareAnswer } from '../../src
 import { apiClient } from '../../src/services/api-client/client';
 import { A2UIMessage, A2UISurfaceRenderer } from '../../src/components/A2UISurfaceRenderer';
 import {
+  buildClinicalA2UISurface,
+  dispatchA2UIAction,
+  parseA2UIStream
+} from '../../src/services/a2ui/a2uiService';
+import {
   Sparkles,
   Mic,
   Camera,
@@ -169,7 +174,12 @@ export default function CoordinatorAskRoute() {
         : formatted.answer,
       sources: aiSources,
       suggestedActions: formatted.suggestedFollowUps,
-      a2uiMessages: Array.isArray(rawResult?.a2ui_messages) ? rawResult.a2ui_messages : undefined,
+      a2uiMessages: Array.isArray(rawResult?.a2ui_messages)
+        ? parseA2UIStream(rawResult.a2ui_messages)
+        : buildClinicalA2UISurface({
+            query: activeQuery,
+            patientName: subjectName
+          }),
       proposedAction: rawResult?.proposed_action
     };
 
@@ -386,7 +396,20 @@ export default function CoordinatorAskRoute() {
                     </Text>
 
                     {!isUser && msg.a2uiMessages && msg.a2uiMessages.length > 0 && (
-                      <A2UISurfaceRenderer messages={msg.a2uiMessages} compact />
+                      <A2UISurfaceRenderer
+                        messages={msg.a2uiMessages}
+                        onAction={async (actionName, actionCtx) => {
+                          const res = await dispatchA2UIAction(actionName, actionCtx);
+                          setMessages((prev) => [
+                            ...prev,
+                            {
+                              id: `msg-${Date.now()}-a2ui`,
+                              sender: 'kinguardian',
+                              text: res.message
+                            }
+                          ]);
+                        }}
+                      />
                     )}
 
                     {!isUser && msg.proposedAction && (

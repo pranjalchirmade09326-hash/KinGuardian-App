@@ -35,4 +35,17 @@ export async function saveMedicationLog(
   entries: ManualMedicationEntry[]
 ): Promise<void> {
   await AsyncStorage.setItem(storageKey(userId), JSON.stringify(entries));
+  const latest = entries[0];
+  if (latest && typeof fetch === 'function') {
+    import('./api-client/client')
+      .then(({ apiClient }) =>
+        apiClient.medications.recordAdherence(userId, {
+          medication_name: latest.name,
+          dose: latest.dose,
+          status: 'taken',
+          confirmed_by: userId
+        })
+      )
+      .catch(() => {});
+  }
 }
