@@ -15,17 +15,35 @@ from src.app import app
 
 def test_mcp_scope_filtering_blocks_writes_when_read_only():
     tools = [
+        SimpleNamespace(name="search_observations", metadata={"server": "fhir"}),
+        SimpleNamespace(name="search_medication_requests", metadata={"server": "fhir"}),
+        SimpleNamespace(name="search_allergy_intolerances", metadata={"server": "fhir"}),
+        SimpleNamespace(name="search_diagnostic_reports", metadata={"server": "fhir"}),
+        SimpleNamespace(name="search_conditions", metadata={"server": "fhir"}),
+        SimpleNamespace(name="search_document_references", metadata={"server": "fhir"}),
         SimpleNamespace(name="fhir_search_observation", metadata={"server": "fhir"}),
-        SimpleNamespace(name="create_fhir_observation", metadata={"server": "fhir"}),
+        SimpleNamespace(name="create_observation", metadata={"server": "fhir"}),
         SimpleNamespace(name="post_fhir_medication", metadata={"server": "fhir"}),
         SimpleNamespace(name="ow_get_daily_summary", metadata={"server": "open_wearables"}),
     ]
     ro = filter_mcp_tools(tools, allow_fhir_writes=False)
-    assert [t.name for t in ro["fhir"]] == ["fhir_search_observation"]
-    assert [t.name for t in ro["open_wearables"]] == ["ow_get_daily_summary"]
+    assert [t.name for t in ro["fhir"]] == [
+        "search_observations",
+        "search_medication_requests",
+        "search_allergy_intolerances",
+        "search_diagnostic_reports",
+    ]
+    assert ro["open_wearables"] == []
 
+    # Even if allow_fhir_writes=True is passed, only the exact 4 read tools are allowed.
     rw = filter_mcp_tools(tools, allow_fhir_writes=True)
-    assert len(rw["fhir"]) == 3
+    assert [t.name for t in rw["fhir"]] == [
+        "search_observations",
+        "search_medication_requests",
+        "search_allergy_intolerances",
+        "search_diagnostic_reports",
+    ]
+    assert rw["open_wearables"] == []
 
 
 @pytest.mark.asyncio

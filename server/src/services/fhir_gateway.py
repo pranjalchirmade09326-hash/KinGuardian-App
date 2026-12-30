@@ -17,6 +17,7 @@ logger = logging.getLogger("kinguardian.fhir_gateway")
 
 _KEY_ID = "kinguardian-fhir-rs256-1"
 _PRIVATE_KEY_OBJ: Optional[rsa.RSAPrivateKey] = None
+_PRIVATE_KEY_PEM: Optional[str] = None
 
 _DEFAULT_PERMISSIONS = [
     "patient:read",
@@ -24,16 +25,16 @@ _DEFAULT_PERMISSIONS = [
     "patient:update",
     "observation:read",
     "observation:create",
-    "medicationrequest:read",
-    "medicationrequest:create",
+    "medication_request:read",
+    "medication_request:create",
     "appointment:read",
     "appointment:create",
     "condition:read",
     "condition:create",
-    "diagnosticreport:read",
-    "diagnosticreport:create",
-    "allergyintolerance:read",
-    "allergyintolerance:create",
+    "diagnostic_report:read",
+    "diagnostic_report:create",
+    "allergy_intolerance:read",
+    "allergy_intolerance:create",
 ]
 
 
@@ -43,21 +44,27 @@ def _b64url_uint(val: int) -> str:
 
 
 def _get_private_key() -> rsa.RSAPrivateKey:
-    global _PRIVATE_KEY_OBJ
-    if _PRIVATE_KEY_OBJ is not None:
+    global _PRIVATE_KEY_OBJ, _PRIVATE_KEY_PEM
+    pem_env = (os.getenv("FHIR_JWT_PRIVATE_KEY") or "").strip()
+    if not pem_env:
+        raise RuntimeError("FHIR_JWT_PRIVATE_KEY must be set to a valid RSA private key in PEM format.")
+
+    if _PRIVATE_KEY_OBJ is not None and _PRIVATE_KEY_PEM == pem_env:
         return _PRIVATE_KEY_OBJ
 
-    pem_env = (os.getenv("FHIR_JWT_PRIVATE_KEY") or "").strip()
-    if pem_env:
+    try:
         loaded = serialization.load_pem_private_key(
             pem_env.replace("\\n", "\n").encode("utf-8"),
             password=None,
         )
-        if isinstance(loaded, rsa.RSAPrivateKey):
-            _PRIVATE_KEY_OBJ = loaded
-            return _PRIVATE_KEY_OBJ
+    except Exception as exc:
+        raise RuntimeError("FHIR_JWT_PRIVATE_KEY could not be parsed as an RSA private key.") from exc
 
-    _PRIVATE_KEY_OBJ = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    if not isinstance(loaded, rsa.RSAPrivateKey):
+        raise RuntimeError("FHIR_JWT_PRIVATE_KEY must be an RSA private key.")
+
+    _PRIVATE_KEY_OBJ = loaded
+    _PRIVATE_KEY_PEM = pem_env
     return _PRIVATE_KEY_OBJ
 
 
@@ -92,6 +99,8 @@ def mint_fhir_token(
     permissions: Optional[list[str]] = None,
 ) -> str:
     """Mint a short-lived RS256 JWT accepted by naveenraj-g/fhir-server."""
+    if not permissions:
+        raise ValueError("Explicit non-empty FHIR permissions are required.")
     issuer = (os.getenv("FHIR_IAM_ISSUER") or "http://backend:4000").strip().rstrip("/")
     now = int(time.time())
     payload: dict[str, Any] = {
@@ -100,7 +109,7 @@ def mint_fhir_token(
         "aud": issuer,
         "iat": now,
         "exp": now + 300,
-        "permissions": permissions or _DEFAULT_PERMISSIONS,
+        "permissions": list(permissions),
     }
     if org_id:
         payload["activeOrganizationId"] = org_id
