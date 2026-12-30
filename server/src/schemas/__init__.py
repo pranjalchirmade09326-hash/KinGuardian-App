@@ -141,3 +141,4 @@ class AskAiRequest(BaseModel):
     subjectId: Optional[str] = None
     conversationId: Optional[str] = None
     careContext: Optional[str] = None
+    documentText: Optional[str] = Field(default=None, max_length=20000)

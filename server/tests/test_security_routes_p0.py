@@ -46,6 +46,7 @@ _ENFORCED_401_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/ai/appointment-prep"),
     ("POST", "/api/v1/ai/confirm-fhir-write"),
     ("POST", "/api/v1/ai/execute-action"),
+    ("POST", "/api/v1/ai/extract-document"),
     ("GET", "/api/v1/ai/conversations"),
     ("GET", "/api/v1/ai/conversations/{conversation_id}"),
     ("POST", "/api/v1/ai/stt"),

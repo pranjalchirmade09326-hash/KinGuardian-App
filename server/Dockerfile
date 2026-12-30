@@ -35,7 +35,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN groupadd --system appuser && useradd --system --gid appuser appuser
+RUN groupadd --system appuser && useradd --system --gid appuser appuser && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /app/local_vault && \
+    chown appuser:appuser /app/local_vault
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=appuser:appuser server/src/ ./src/

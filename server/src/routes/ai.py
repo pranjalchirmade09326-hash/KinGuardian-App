@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, Header, status
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -558,6 +558,17 @@ async def _run_ask_ai_authorized(
             },
         }
 
+    # 5.5 Local-only Document Draft Extraction (Task C): never sends documentText to any live LLM
+    if payload.documentText is not None:
+        return await _handle_document_draft_extraction(
+            payload=payload,
+            session=session,
+            access=access,
+            user_id=user_id,
+            patient_name=p_name,
+            current_bp=current_bp,
+        )
+
     # AI-005: Policy-gated AI action proposal (sensitive / write actions require explicit user approval)
     is_action_query = any(
         kw in q for kw in ("create care task", "create task", "add task", "schedule task", "change medication", "alter medication")
@@ -773,6 +784,247 @@ async def _run_ask_ai_authorized(
     }
 
 
+async def _stage_extracted_document_drafts(
+    *,
+    raw_text: str,
+    user_query: str,
+    conversation_id: str | None,
+    session: dict[str, Any],
+    access: dict[str, Any],
+    user_id: str,
+    patient_name: str,
+    current_bp: str,
+    source_citation: str,
+    extra_metadata: dict[str, Any] | None = None,
+) -> dict:
+    """Route local document extraction through agent/graph.py Document Intelligence node (zero LLM calls)."""
+    from agent.graph import run_clinical_graph
+
+    scopes = [str(s) for s in (access.get("authorized_scopes") or [])]
+    authorized_subject_id = access["subject_id"]
+    graph_res = await run_clinical_graph(
+        query=user_query or "Extract structured records from uploaded document",
+        patient_name=patient_name,
+        subject_id=authorized_subject_id,
+        current_bp=current_bp,
+        agent_role="report",
+        provider="auto",
+        language="en-IN",
+        document_text=raw_text,
+        consent_verified=True,
+        authorized_scopes=scopes,
+    )
+    if not graph_res or graph_res.get("safety_status") == "scope_denied":
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CONSENT_SCOPE_DENIED",
+            "Access denied: view_documents consent scope is required for document extraction.",
+        )
+
+    raw_drafts: list[dict[str, Any]] = list(graph_res.get("document_drafts") or [])
+    can_approve = str(session.get("role") or "").lower() == "coordinator"
+    permitted_drafts: list[dict[str, Any]] = []
+
+    for draft in raw_drafts:
+        rtype = str(draft.get("resource_type") or "")
+        if rtype not in {"Observation", "MedicationStatement"}:
+            continue
+        if rtype == "MedicationStatement" and "view_medications" not in set(scopes):
+            continue
+        draft_id: str | None = None
+        if can_approve:
+            ins_res = await query(
+                "INSERT INTO ai_fhir_drafts (user_id, subject_id, family_id, resource_type, summary_label, payload_json) "
+                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id;",
+                [
+                    user_id,
+                    authorized_subject_id,
+                    access["family_id"],
+                    rtype,
+                    draft["summary_label"],
+                    json.dumps(draft["payload_json"]),
+                ],
+            )
+            if ins_res.rows and ins_res.rows[0].get("id"):
+                draft_id = str(ins_res.rows[0]["id"])
+        permitted_drafts.append(
+            {
+                "draft_id": draft_id,
+                "resource_type": rtype,
+                "subject_id": authorized_subject_id,
+                "summary_label": draft["summary_label"],
+                "display_fields": draft["display_fields"],
+                "can_approve": bool(can_approve and draft_id),
+            }
+        )
+
+    safe_answer = _sanitize_diagnostic_language(str(graph_res.get("answer") or ""))
+    citations = [source_citation]
+    follow_ups = ["Review each drafted field before saving to the health record."]
+    conv_id = await _persist_ai_exchange(
+        conversation_id,
+        authorized_subject_id,
+        user_id,
+        user_query,
+        safe_answer,
+        citations,
+    )
+    a2ui_messages = build_clinical_a2ui_messages(
+        surface_id=f"kg-ai-doc-{conv_id or 'draft'}",
+        patient_name=patient_name,
+        current_bp=current_bp,
+        answer=safe_answer,
+        citations=citations,
+        suggested_follow_ups=follow_ups,
+        proposed_fhir_drafts=permitted_drafts,
+    )
+    resp_data: dict[str, Any] = {
+        "conversation_id": conv_id,
+        "answer": safe_answer,
+        "citations": citations,
+        "suggestedFollowUps": follow_ups,
+        "proposed_fhir_drafts": permitted_drafts,
+        "local_extraction_only": True,
+        "a2ui_messages": a2ui_messages,
+    }
+    if extra_metadata:
+        resp_data.update(extra_metadata)
+    return {"success": True, "data": resp_data}
+
+
+async def _handle_document_draft_extraction(
+    *,
+    payload: AskAiRequest,
+    session: dict[str, Any],
+    access: dict[str, Any],
+    user_id: str,
+    patient_name: str,
+    current_bp: str,
+) -> dict:
+    """Extract Observation/MedicationStatement drafts locally with strict consent and role checks."""
+    scopes = set(access.get("authorized_scopes") or [])
+    if "view_documents" not in scopes:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CONSENT_SCOPE_DENIED",
+            "Access denied: view_documents consent scope is required for document extraction.",
+        )
+
+    return await _stage_extracted_document_drafts(
+        raw_text=payload.documentText or "",
+        user_query=payload.query,
+        conversation_id=payload.conversationId,
+        session=session,
+        access=access,
+        user_id=user_id,
+        patient_name=patient_name,
+        current_bp=current_bp,
+        source_citation="Uploaded Document Text (Local Parser)",
+    )
+
+
+@ai_router.post("/extract-document")
+async def extract_uploaded_document(
+    file: UploadFile = File(...),
+    subject_id: str = Form(..., min_length=1, max_length=128),
+    patient_name: str = Form(default="Parent", max_length=120),
+    current_bp: str = Form(default="120/80 mmHg", max_length=64),
+    conversation_id: Optional[str] = Form(default=None),
+    query_text: Optional[str] = Form(default=None),
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
+    """Upload PDF/PNG/JPEG privately, read locally with pypdf/Tesseract, and stage FHIR drafts."""
+    from agent.document_reader import MAX_UPLOAD_BYTES, DocumentValidationError, read_document_bytes
+    from src.services.document_storage import get_document_storage
+
+    if query_text:
+        emergency = check_emergency_red_flag(query_text, region="IN")
+        if emergency:
+            return {
+                "success": True,
+                "data": {
+                    "conversation_id": None,
+                    "safety_status": "emergency_escalate",
+                    "emergency_number": emergency["emergency_number"],
+                    "answer": emergency["message"],
+                    "citations": [
+                        f"Emergency Escalation Protocol ({emergency['region']} • {emergency['emergency_number']})"
+                    ],
+                    "suggestedFollowUps": [
+                        f"Call {emergency['emergency_number']} immediately",
+                        "Notify primary coordinator",
+                    ],
+                },
+            }
+
+    access = await _authorize_requested_subject(
+        session,
+        subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+    scopes = set(access.get("authorized_scopes") or [])
+    if "view_documents" not in scopes:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CONSENT_SCOPE_DENIED",
+            "Access denied: view_documents consent scope is required for document upload and extraction.",
+        )
+
+    raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    try:
+        parsed_doc = read_document_bytes(raw_bytes, declared_mime=file.content_type)
+    except DocumentValidationError as exc:
+        raise AppError(exc.status_code, exc.code, exc.message) from exc
+
+    user_id = str(session.get("sub") or "")
+    authorized_subject_id = access["subject_id"]
+    clean_p_name = _clean_patient_name(patient_name)
+    detected_mime = str(parsed_doc["detected_mime"])
+
+    # Persist raw bytes strictly inside private non-public storage interface (never exposed via URL)
+    get_document_storage().put_bytes(
+        family_id=access["family_id"],
+        subject_id=authorized_subject_id,
+        mime_type=detected_mime,
+        data=raw_bytes,
+    )
+
+    await query(
+        "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.document.uploaded', 'ai_fhir_drafts', %s, %s);",
+        [
+            user_id,
+            authorized_subject_id,
+            json.dumps(
+                {
+                    "detected_mime": detected_mime,
+                    "size_bytes": len(raw_bytes),
+                    "page_count": parsed_doc.get("page_count"),
+                    "ocr_pages": parsed_doc.get("ocr_pages"),
+                }
+            ),
+        ],
+    )
+
+    return await _stage_extracted_document_drafts(
+        raw_text=str(parsed_doc.get("text") or ""),
+        user_query=(query_text or f"Extract structured records from uploaded {detected_mime} document"),
+        conversation_id=conversation_id,
+        session=session,
+        access=access,
+        user_id=user_id,
+        patient_name=clean_p_name,
+        current_bp=current_bp,
+        source_citation=f"Uploaded File ({detected_mime}, Local Reader)",
+        extra_metadata={
+            "detected_mime": detected_mime,
+            "page_count": parsed_doc.get("page_count"),
+            "ocr_pages": parsed_doc.get("ocr_pages"),
+        },
+    )
+
+
 @ai_router.post("/ask")
 async def ask_ai(
     payload: AskAiRequest,
@@ -941,7 +1193,8 @@ async def generate_appointment_prep(
 
 
 class ConfirmFhirWriteRequest(BaseModel):
-    resource_type: str = Field(..., min_length=1, max_length=64)
+    draft_id: str | None = Field(default=None, max_length=128)
+    resource_type: str | None = Field(default=None, min_length=1, max_length=64)
     subject_id: str = Field(..., min_length=1, max_length=128)
     resource_payload: dict = Field(default_factory=dict)
     approved: bool = False
@@ -953,7 +1206,7 @@ async def confirm_fhir_write(
     payload: ConfirmFhirWriteRequest,
     session: dict[str, Any] = Depends(require_authenticated_session),
 ) -> dict:
-    """Commit a staged FHIR R4 resource only after explicit HITL confirmation."""
+    """Commit a staged FHIR R4 resource only after explicit coordinator HITL confirmation."""
     from src.services.fhir_gateway import fhir_request, is_fhir_server_configured
 
     access = await _authorize_requested_subject(
@@ -966,27 +1219,26 @@ async def confirm_fhir_write(
     authorized_subject_id = access["subject_id"]
     actor_id = str(session.get("sub") or "")
 
+    if str(session.get("role") or "").lower() != "coordinator":
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "COORDINATOR_REQUIRED",
+            "Only a family coordinator can approve and commit FHIR records.",
+        )
+
+    scopes = set(access.get("authorized_scopes") or [])
+    if "view_documents" not in scopes:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CONSENT_SCOPE_DENIED",
+            "Access denied: view_documents consent scope is required before committing FHIR records.",
+        )
+
     if not payload.approved:
         raise AppError(
             status.HTTP_403_FORBIDDEN,
             "APPROVAL_REQUIRED",
             "Explicit user approval is required before committing to FHIR.",
-        )
-
-    create_permissions = {
-        "Observation": "observation:create",
-        "MedicationStatement": "medication_statement:create",
-        "AllergyIntolerance": "allergy_intolerance:create",
-        "Condition": "condition:create",
-        "CarePlan": "care_plan:create",
-        "DiagnosticReport": "diagnostic_report:create",
-    }
-    perm = create_permissions.get(payload.resource_type)
-    if not perm:
-        raise AppError(
-            status.HTTP_400_BAD_REQUEST,
-            "INVALID_FHIR_RESOURCE",
-            f"Unsupported FHIR write resource_type: {payload.resource_type}",
         )
 
     org_id = str(access.get("family_id") or "").strip()
@@ -997,58 +1249,281 @@ async def confirm_fhir_write(
             "Access denied: verified actor and organization scope required.",
         )
 
+    effective_resource_type: str
+    raw_resource_payload: dict[str, Any]
+    active_draft_id: str | None = None
+
+    if payload.draft_id:
+        if payload.resource_payload:
+            raise AppError(
+                status.HTTP_400_BAD_REQUEST,
+                "CLIENT_PAYLOAD_FORBIDDEN",
+                "Client resource_payload is not accepted for draft-based FHIR writes; stored draft content is used exclusively.",
+            )
+        try:
+            draft_uuid = str(uuid.UUID(payload.draft_id))
+        except ValueError as exc:
+            raise AppError(
+                status.HTTP_400_BAD_REQUEST,
+                "INVALID_DRAFT_ID",
+                "draft_id must be a valid UUID.",
+            ) from exc
+
+        draft_res = await query(
+            "SELECT id, user_id, subject_id, family_id, resource_type, summary_label, payload_json, status "
+            "FROM ai_fhir_drafts WHERE id = %s AND user_id = %s AND subject_id = %s LIMIT 1;",
+            [draft_uuid, actor_id, authorized_subject_id],
+        )
+        if not draft_res.rows:
+            raise AppError(
+                status.HTTP_404_NOT_FOUND,
+                "DRAFT_NOT_FOUND",
+                "FHIR draft not found for this user and subject.",
+            )
+        draft_row = draft_res.rows[0]
+        draft_status = str(draft_row.get("status") or "")
+        if draft_status == "saving":
+            raise AppError(
+                status.HTTP_409_CONFLICT,
+                "DRAFT_IN_PROGRESS",
+                "A FHIR save is already in progress for this draft.",
+            )
+        if draft_status == "needs_check":
+            raise AppError(
+                status.HTTP_409_CONFLICT,
+                "DRAFT_NEEDS_CHECK",
+                "This draft has an unconfirmed FHIR save that must be checked before retrying to avoid duplicates.",
+            )
+        if draft_status != "draft":
+            raise AppError(
+                status.HTTP_409_CONFLICT,
+                "DRAFT_ALREADY_USED",
+                "This FHIR draft has already been committed or discarded.",
+            )
+
+        effective_resource_type = str(draft_row.get("resource_type") or "")
+        if effective_resource_type not in {"Observation", "MedicationStatement"}:
+            raise AppError(
+                status.HTTP_400_BAD_REQUEST,
+                "INVALID_FHIR_RESOURCE",
+                f"Unsupported stored draft resource_type: {effective_resource_type}",
+            )
+        if payload.resource_type and payload.resource_type != effective_resource_type:
+            raise AppError(
+                status.HTTP_400_BAD_REQUEST,
+                "RESOURCE_TYPE_MISMATCH",
+                "Requested resource_type does not match the stored draft.",
+            )
+        if effective_resource_type == "MedicationStatement" and "view_medications" not in scopes:
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "CONSENT_SCOPE_DENIED",
+                "Access denied: view_medications consent scope is required for MedicationStatement.",
+            )
+
+        raw_stored = draft_row.get("payload_json")
+        raw_resource_payload = (
+            json.loads(raw_stored) if isinstance(raw_stored, str) else dict(raw_stored or {})
+        )
+        active_draft_id = draft_uuid
+    else:
+        if not payload.resource_type or payload.resource_type in {"Observation", "MedicationStatement"}:
+            raise AppError(
+                status.HTTP_400_BAD_REQUEST,
+                "DRAFT_ID_REQUIRED",
+                "draft_id is required for Observation and MedicationStatement writes; client resource_payload is not accepted.",
+            )
+        effective_resource_type = payload.resource_type
+        raw_resource_payload = dict(payload.resource_payload or {})
+
+    create_permissions = {
+        "Observation": "observation:create",
+        "MedicationStatement": "medication_statement:create",
+        "AllergyIntolerance": "allergy_intolerance:create",
+        "Condition": "condition:create",
+        "CarePlan": "care_plan:create",
+        "DiagnosticReport": "diagnostic_report:create",
+    }
+    perm = create_permissions.get(effective_resource_type)
+    if not perm:
+        raise AppError(
+            status.HTTP_400_BAD_REQUEST,
+            "INVALID_FHIR_RESOURCE",
+            f"Unsupported FHIR write resource_type: {effective_resource_type}",
+        )
+
     sanitized_payload = {
         k: v
-        for k, v in (payload.resource_payload or {}).items()
+        for k, v in raw_resource_payload.items()
         if k not in {"resourceType", "subject", "patient", "id", "meta", "org_id"}
     }
-    patient_field = "patient" if payload.resource_type == "AllergyIntolerance" else "subject"
+    patient_field = "patient" if effective_resource_type == "AllergyIntolerance" else "subject"
     fhir_body = {
         **sanitized_payload,
-        "resourceType": payload.resource_type,
+        "resourceType": effective_resource_type,
         patient_field: {"reference": f"Patient/{authorized_subject_id}"},
     }
-    upstream_committed = False
-    upstream_resp = None
-    if is_fhir_server_configured():
+
+    fhir_configured = is_fhir_server_configured()
+    if not fhir_configured:
+        await query(
+            "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.fhir_write.not_configured', %s, %s, %s);",
+            [
+                actor_id,
+                effective_resource_type,
+                authorized_subject_id,
+                json.dumps({"draft_id": active_draft_id}),
+            ],
+        )
+        raise AppError(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "FHIR_SERVER_NOT_CONFIGURED",
+            "Health record server (FHIR_SERVER_URL) is not configured; draft was not saved to the health record.",
+            details={
+                "draft_id": active_draft_id,
+                "draft_status": "draft" if active_draft_id else None,
+                "confirmed": False,
+                "committed": False,
+                "upstream_fhir_committed": False,
+                "needs_check": False,
+            },
+        )
+    upstream_org_id: str | None = None
+    fhir_pat_id: str | None = None
+    if fhir_configured:
         subj_res = await query(
             "SELECT family_id, fhir_patient_id FROM care_subjects WHERE id = %s LIMIT 1;",
             [authorized_subject_id],
         )
         row = subj_res.rows[0] if subj_res.rows else {}
-        org_id = str(row.get("family_id") or "").strip()
+        upstream_org_id = str(row.get("family_id") or "").strip()
         raw_pat = str(row.get("fhir_patient_id") or "").strip()
         fhir_pat_id = raw_pat[len("Patient/") :] if raw_pat.startswith("Patient/") else raw_pat
-        if not org_id or not fhir_pat_id:
+        if not upstream_org_id or not fhir_pat_id:
             raise AppError(
                 status.HTTP_403_FORBIDDEN,
                 "FHIR_MAPPING_REQUIRED",
                 "Access denied: verified org and FHIR patient mapping required.",
             )
+
+    if active_draft_id:
+        claim_res = await query(
+            "UPDATE ai_fhir_drafts SET status = 'saving' "
+            "WHERE id = %s AND user_id = %s AND subject_id = %s AND status = 'draft' RETURNING id;",
+            [active_draft_id, actor_id, authorized_subject_id],
+        )
+        if not claim_res.rows:
+            raise AppError(
+                status.HTTP_409_CONFLICT,
+                "DRAFT_IN_PROGRESS",
+                "This draft is already being saved or has already been processed.",
+            )
+
+    upstream_committed = False
+    upstream_resp = None
+    if fhir_configured:
         upstream_body = {
             **sanitized_payload,
-            "resourceType": payload.resource_type,
+            "resourceType": effective_resource_type,
             patient_field: {"reference": f"Patient/{fhir_pat_id}"},
         }
-        res = await fhir_request(
-            "POST",
-            payload.resource_type,
-            json_body=upstream_body,
-            sub=actor_id,
-            org_id=org_id,
-            permissions=[perm],
-        )
-        if res and res[0] < 300:
+        res: Optional[tuple[int, dict[str, Any]]] = None
+        upstream_exc = False
+        try:
+            res = await fhir_request(
+                "POST",
+                effective_resource_type,
+                json_body=upstream_body,
+                sub=actor_id,
+                org_id=upstream_org_id,
+                permissions=[perm],
+            )
+        except Exception:
+            upstream_exc = True
+
+        if not upstream_exc and isinstance(res, tuple) and len(res) == 2 and 200 <= int(res[0]) < 300:
             upstream_committed = True
             upstream_resp = res[1]
+        elif (
+            not upstream_exc
+            and isinstance(res, tuple)
+            and len(res) == 2
+            and ((400 <= int(res[0]) < 500) or int(res[0]) == 501)
+        ):
+            code = int(res[0])
+            if active_draft_id:
+                await query(
+                    "UPDATE ai_fhir_drafts SET status = 'draft' "
+                    "WHERE id = %s AND user_id = %s AND subject_id = %s AND status = 'saving' RETURNING id;",
+                    [active_draft_id, actor_id, authorized_subject_id],
+                )
+            await query(
+                "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.fhir_write.rejected', %s, %s, %s);",
+                [
+                    actor_id,
+                    effective_resource_type,
+                    authorized_subject_id,
+                    json.dumps({"draft_id": active_draft_id, "upstream_status": code}),
+                ],
+            )
+            raise AppError(
+                status.HTTP_502_BAD_GATEWAY if code >= 500 else status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "FHIR_WRITE_REJECTED",
+                "The health record server rejected this write; no record was saved and the draft has been returned to draft status.",
+                details={
+                    "draft_id": active_draft_id,
+                    "draft_status": "draft" if active_draft_id else None,
+                    "confirmed": False,
+                    "committed": False,
+                    "needs_check": False,
+                    "upstream_status": code,
+                },
+            )
+        else:
+            upstream_code = int(res[0]) if (not upstream_exc and isinstance(res, tuple) and len(res) == 2) else None
+            if active_draft_id:
+                await query(
+                    "UPDATE ai_fhir_drafts SET status = 'needs_check' "
+                    "WHERE id = %s AND user_id = %s AND subject_id = %s AND status = 'saving' RETURNING id;",
+                    [active_draft_id, actor_id, authorized_subject_id],
+                )
+            await query(
+                "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.fhir_write.needs_check', %s, %s, %s);",
+                [
+                    actor_id,
+                    effective_resource_type,
+                    authorized_subject_id,
+                    json.dumps({"draft_id": active_draft_id, "upstream_status": upstream_code}),
+                ],
+            )
+            raise AppError(
+                status.HTTP_504_GATEWAY_TIMEOUT,
+                "FHIR_WRITE_UNCONFIRMED",
+                "Save could not be confirmed due to a timeout or unknown upstream response. Do not retry blindly to avoid duplicates; the draft is marked for checking.",
+                details={
+                    "draft_id": active_draft_id,
+                    "draft_status": "needs_check" if active_draft_id else None,
+                    "confirmed": False,
+                    "committed": False,
+                    "needs_check": True,
+                    "upstream_status": upstream_code,
+                },
+            )
+
+    if active_draft_id:
+        await query(
+            "UPDATE ai_fhir_drafts SET status = 'committed', committed_at = NOW() "
+            "WHERE id = %s AND user_id = %s AND subject_id = %s AND status = 'saving' RETURNING id;",
+            [active_draft_id, actor_id, authorized_subject_id],
+        )
 
     await query(
         "INSERT INTO audit_log (actor_id, action, resource_type, resource_id, metadata) VALUES (%s, 'ai.fhir_write.confirmed', %s, %s, %s);",
         [
             actor_id,
-            payload.resource_type,
+            effective_resource_type,
             authorized_subject_id,
-            json.dumps({"upstream_committed": upstream_committed}),
+            json.dumps({"upstream_committed": upstream_committed, "draft_id": active_draft_id}),
         ],
     )
 
@@ -1056,6 +1531,8 @@ async def confirm_fhir_write(
         "success": True,
         "data": {
             "committed": True,
+            "confirmed": True,
+            "draft_id": active_draft_id,
             "upstream_fhir_committed": upstream_committed,
             "resource": upstream_resp or fhir_body,
         },

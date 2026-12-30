@@ -225,6 +225,25 @@ class _FakeMcpDb:
             sid = str(params[0])
             rows = [dict(r) for r in self.consents.get(sid, [])]
             return QueryResult(rows=rows, row_count=len(rows))
+        if "from ai_fhir_drafts" in sql and sql.startswith("select"):
+            did = str(params[0])
+            uid = str(params[1]) if len(params) > 1 else None
+            sid = str(params[2]) if len(params) > 2 else None
+            row = getattr(self, "fhir_drafts", {}).get(did)
+            if row and (uid is None or row["user_id"] == uid) and (sid is None or row["subject_id"] == sid):
+                return QueryResult(rows=[dict(row)], row_count=1)
+            return QueryResult(rows=[], row_count=0)
+        if "update ai_fhir_drafts" in sql:
+            did, uid, sid = str(params[0]), str(params[1]), str(params[2])
+            row = getattr(self, "fhir_drafts", {}).get(did)
+            if row and row["user_id"] == uid and row["subject_id"] == sid:
+                if "set status = 'saving'" in sql and row["status"] == "draft":
+                    row["status"] = "saving"
+                    return QueryResult(rows=[{"id": did}], row_count=1)
+                if "set status = 'committed'" in sql and row["status"] == "saving":
+                    row["status"] = "committed"
+                    return QueryResult(rows=[{"id": did}], row_count=1)
+            return QueryResult(rows=[], row_count=0)
         return QueryResult(rows=[], row_count=0)
 
 
@@ -1197,37 +1216,75 @@ async def test_ai_confirm_fhir_write_enforces_least_privilege_org_and_blocks_pat
     token = _make_app_token()
     headers = {"Authorization": f"Bearer {token}"}
 
+    draft_no_fhir = "dddddddd-dddd-4ddd-8ddd-100000000001"
+    draft_ok = "dddddddd-dddd-4ddd-8ddd-100000000002"
+    fake_db.fhir_drafts = {
+        draft_no_fhir: {
+            "id": draft_no_fhir,
+            "user_id": USER_1_ID,
+            "subject_id": SUBJ_1_NO_FHIR_ID,
+            "family_id": FAMILY_1_ID,
+            "resource_type": "MedicationStatement",
+            "summary_label": "MedicationStatement: Metformin 500 mg",
+            "payload_json": {"status": "active"},
+            "status": "draft",
+        },
+        draft_ok: {
+            "id": draft_ok,
+            "user_id": USER_1_ID,
+            "subject_id": SUBJ_1_ID,
+            "family_id": FAMILY_1_ID,
+            "resource_type": "MedicationStatement",
+            "summary_label": "MedicationStatement: Metformin 500 mg",
+            "payload_json": {
+                "resourceType": "Condition",
+                "subject": {"reference": "Patient/99999"},
+                "patient": {"reference": "Patient/99999"},
+                "status": "active",
+            },
+            "status": "draft",
+        },
+    }
+
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=main_app),
         base_url="http://localhost",
     ) as client:
-        # Missing fhir_patient_id mapping refused when FHIR configured
+        # Missing fhir_patient_id mapping refused when FHIR configured (and draft stays unconsumed)
         r_nofhir = await client.post(
             "/api/v1/ai/confirm-fhir-write",
             headers=headers,
             json={
+                "draft_id": draft_no_fhir,
                 "resource_type": "MedicationStatement",
                 "subject_id": SUBJ_1_NO_FHIR_ID,
                 "approved": True,
-                "resource_payload": {"status": "active"},
             },
         )
         assert r_nofhir.status_code == 403
 
-        # Attempt to spoof patient & resourceType inside resource_payload
-        r_ok = await client.post(
+        # Missing draft_id for MedicationStatement is rejected (400)
+        r_nodraft = await client.post(
             "/api/v1/ai/confirm-fhir-write",
             headers=headers,
             json={
                 "resource_type": "MedicationStatement",
                 "subject_id": SUBJ_1_ID,
                 "approved": True,
-                "resource_payload": {
-                    "resourceType": "Condition",
-                    "subject": {"reference": "Patient/99999"},
-                    "patient": {"reference": "Patient/99999"},
-                    "status": "active",
-                },
+                "resource_payload": {"status": "active"},
+            },
+        )
+        assert r_nodraft.status_code == 400
+
+        # Stored MedicationStatement draft strips any spoofed patient & resourceType keys
+        r_ok = await client.post(
+            "/api/v1/ai/confirm-fhir-write",
+            headers=headers,
+            json={
+                "draft_id": draft_ok,
+                "resource_type": "MedicationStatement",
+                "subject_id": SUBJ_1_ID,
+                "approved": True,
             },
         )
         assert r_ok.status_code == 201

@@ -91,16 +91,27 @@ def test_jevgate_rejects_clinical_facts_allows_preferences():
 def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatch):
     from src.db.in_memory_db import QueryResult
     from src.routes import ai as ai_mod
+    from src.services import fhir_gateway as fg_mod
 
     dad_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
     fam_id = "33333333-3333-4333-8333-333333333333"
     anjali_id = "11111111-1111-4111-8111-111111111111"
 
+    draft_id = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1"
+    draft_status = {"value": "draft"}
+
+    monkeypatch.setenv("FHIR_SERVER_URL", "http://fhir-server:8000")
+
+    async def _fake_fhir_request(method: str, path: str, **_kwargs):
+        return 201, {"resourceType": path, "id": "obs-bp-1"}
+
+    monkeypatch.setattr(fg_mod, "fhir_request", _fake_fhir_request)
+
     async def _fake_query(sql: str, _params=None):
         low = sql.lower()
         if "from care_subjects" in low:
             return QueryResult(
-                rows=[{"id": dad_id, "family_id": fam_id, "name": "Ramesh Sharma", "relationship": "Father", "phone": "919270756299"}],
+                rows=[{"id": dad_id, "family_id": fam_id, "name": "Ramesh Sharma", "relationship": "Father", "phone": "919270756299", "fhir_patient_id": f"Patient/{dad_id}"}],
                 row_count=1,
             )
         if "from consents" in low and "select" in low:
@@ -108,6 +119,28 @@ def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatc
                 rows=[{"id": "c-1", "subject_id": dad_id, "grantee_user_id": anjali_id, "scope": "full_care", "status": "active", "revoked_at": None, "expires_at": None}],
                 row_count=1,
             )
+        if "from ai_fhir_drafts" in low and low.strip().startswith("select"):
+            return QueryResult(
+                rows=[{
+                    "id": draft_id,
+                    "user_id": anjali_id,
+                    "subject_id": dad_id,
+                    "family_id": fam_id,
+                    "resource_type": "Observation",
+                    "summary_label": "Observation: BP 120/80 mmHg",
+                    "payload_json": {"status": "final", "valueString": "BP 120/80 mmHg"},
+                    "status": draft_status["value"],
+                }],
+                row_count=1,
+            )
+        if "update ai_fhir_drafts" in low:
+            if "set status = 'saving'" in low and draft_status["value"] == "draft":
+                draft_status["value"] = "saving"
+                return QueryResult(rows=[{"id": draft_id}], row_count=1)
+            if "set status = 'committed'" in low and draft_status["value"] == "saving":
+                draft_status["value"] = "committed"
+                return QueryResult(rows=[{"id": draft_id}], row_count=1)
+            return QueryResult(rows=[], row_count=0)
         return QueryResult(rows=[], row_count=0)
 
     monkeypatch.setattr(ai_mod, "query", _fake_query)
@@ -116,7 +149,7 @@ def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatc
     r_denied = client.post(
         "/api/v1/ai/confirm-fhir-write",
         headers=headers,
-        json={"resource_type": "Observation", "subject_id": dad_id, "approved": False},
+        json={"draft_id": draft_id, "resource_type": "Observation", "subject_id": dad_id, "approved": False},
     )
     assert r_denied.status_code == 403
 
@@ -124,10 +157,10 @@ def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatc
         "/api/v1/ai/confirm-fhir-write",
         headers=headers,
         json={
+            "draft_id": draft_id,
             "resource_type": "Observation",
             "subject_id": dad_id,
             "approved": True,
-            "resource_payload": {"status": "final", "valueString": "BP 120/80 mmHg"},
         },
     )
     assert r_ok.status_code == 201

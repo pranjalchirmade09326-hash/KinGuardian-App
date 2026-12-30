@@ -20,8 +20,11 @@ def build_clinical_a2ui_messages(
     citations: list[str],
     suggested_follow_ups: list[str],
     proposed_action: Optional[dict[str, Any]] = None,
+    proposed_fhir_drafts: Optional[list[dict[str, Any]]] = None,
 ) -> list[dict[str, Any]]:
     """Build a complete A2UI message sequence for a clinical AI response."""
+    draft_items = list(proposed_fhir_drafts or [])
+    draft_card_ids = [f"fhir-draft-card-{idx}" for idx in range(len(draft_items))]
     components: list[dict[str, Any]] = [
         {
             "id": "root",
@@ -41,6 +44,7 @@ def build_clinical_a2ui_messages(
                         "vitals-row",
                         "answer-text",
                         *(["action-btn"] if proposed_action and proposed_action.get("policy_permitted") else []),
+                        *draft_card_ids,
                     ],
                     "gap": 10,
                 }
@@ -130,6 +134,107 @@ def build_clinical_a2ui_messages(
             }
         )
 
+    fhir_draft_data: list[dict[str, Any]] = []
+    for idx, draft in enumerate(draft_items):
+        fields = list(draft.get("display_fields") or [])
+        field_ids: list[str] = [f"fhir-draft-badge-{idx}"]
+        components.append(
+            {
+                "id": f"fhir-draft-badge-{idx}",
+                "component": {
+                    "Badge": {
+                        "text": {"path": f"/fhirDrafts/{idx}/resource_type"},
+                        "tone": "info",
+                    }
+                },
+            }
+        )
+        field_entries: dict[str, str] = {}
+        for f_idx, field in enumerate(fields):
+            fid = f"fhir-draft-{idx}-field-{f_idx}"
+            key_name = f"field_{f_idx}"
+            field_entries[key_name] = f"{field.get('label', '')}: {field.get('value', '')}"
+            field_ids.append(fid)
+            components.append(
+                {
+                    "id": fid,
+                    "component": {
+                        "Text": {
+                            "text": {"path": f"/fhirDrafts/{idx}/fields/{key_name}"},
+                            "usageHint": "body",
+                        }
+                    },
+                }
+            )
+
+        if draft.get("can_approve") and draft.get("draft_id"):
+            btn_id = f"fhir-draft-approve-btn-{idx}"
+            field_ids.append(btn_id)
+            components.append(
+                {
+                    "id": btn_id,
+                    "component": {
+                        "Button": {
+                            "label": {"literalString": "Save to Health Record"},
+                            "action": {
+                                "name": "approve_fhir_write",
+                                "context": {
+                                    "draft_id": draft.get("draft_id"),
+                                    "resource_type": draft.get("resource_type"),
+                                    "subject_id": draft.get("subject_id"),
+                                },
+                            },
+                        }
+                    },
+                }
+            )
+        else:
+            note_id = f"fhir-draft-readonly-{idx}"
+            field_ids.append(note_id)
+            components.append(
+                {
+                    "id": note_id,
+                    "component": {
+                        "Text": {
+                            "text": {"literalString": "Read-only preview: only a family coordinator can save drafts."},
+                            "usageHint": "caption",
+                        }
+                    },
+                }
+            )
+
+        col_id = f"fhir-draft-col-{idx}"
+        components.append(
+            {
+                "id": col_id,
+                "component": {
+                    "Column": {
+                        "children": field_ids,
+                        "gap": 6,
+                    }
+                },
+            }
+        )
+        components.append(
+            {
+                "id": f"fhir-draft-card-{idx}",
+                "component": {
+                    "Card": {
+                        "child": col_id,
+                        "variant": "outlined",
+                    }
+                },
+            }
+        )
+        fhir_draft_data.append(
+            {
+                "draft_id": draft.get("draft_id"),
+                "resource_type": draft.get("resource_type"),
+                "summary_label": draft.get("summary_label"),
+                "fields": field_entries,
+            }
+        )
+
     data_contents: dict[str, Any] = {
         "patient": {"name": patient_name},
         "vitals": {"bp": current_bp},
@@ -143,6 +248,8 @@ def build_clinical_a2ui_messages(
             "title": f"Approve: {proposed_action.get('title', 'Care Task')}",
             "type": proposed_action.get("action_type"),
         }
+    if fhir_draft_data:
+        data_contents["fhirDrafts"] = fhir_draft_data
 
     return [
         {

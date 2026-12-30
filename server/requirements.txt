@@ -13,6 +13,11 @@ deepagents==0.7.56
 mcp==1.30.0
 langchain-mcp-adapters==0.3.2
 pytest-asyncio==1.5.0
+pypdf==7.4.2
+pytesseract==0.3.13
+pypdfium2==5.16.1
+Pillow==13.0.0
+python-multipart==0.0.37
 langfuse>=2.50.0
 mem0ai>=0.1.0
 nemoguardrails>=0.10.0

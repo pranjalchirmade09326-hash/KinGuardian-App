@@ -28,6 +28,7 @@ SPECIALIST_ORDER: tuple[str, ...] = (
     "data_science_node",
     "domain_expert_node",
     "health_coach_node",
+    "document_intelligence_node",
 )
 
 _DEFAULT_CLIENT_TIMEOUT_S = 12.0
@@ -56,6 +57,9 @@ class KinGuardianState(TypedDict, total=False):
     provider: str
     language: str
     care_context: Optional[str]
+    document_text: Optional[str]
+    document_drafts: list[dict[str, Any]]
+    document_unparsed_notes: list[str]
     memory_context: list[str]
     consent_verified: bool
     authorized_scopes: list[str]
@@ -93,6 +97,8 @@ def _node_guardrail_input(state: KinGuardianState) -> dict[str, Any]:
         "suggestedFollowUps": [],
         "emergency_number": None,
         "memory_context": [],
+        "document_drafts": [],
+        "document_unparsed_notes": [],
     }
     raw_query = state.get("query") or ""
     emergency = check_emergency_red_flag(raw_query, state.get("region", "IN"))
@@ -277,6 +283,25 @@ def _node_supervisor_router(state: KinGuardianState) -> dict[str, Any]:
             "model_used": "supervisor-auth-gate",
             "citations": ["KinGuardian Capability & Consent Gate"],
             "suggestedFollowUps": [],
+        }
+
+    # Document content extraction always routes to the local Document Intelligence node (zero LLM calls)
+    if state.get("document_text") is not None:
+        if "view_documents" not in scopes:
+            return {
+                "guardrail_blocked": True,
+                "safety_status": "scope_denied",
+                "intents": ["doc_extract"],
+                "routed_nodes": [],
+                "answer": "Access denied: view_documents consent scope is required for document extraction.",
+                "model_used": "supervisor-auth-gate",
+                "citations": ["KinGuardian Capability & Consent Gate"],
+                "suggestedFollowUps": [],
+            }
+        return {
+            "intents": ["doc_extract"],
+            "routed_nodes": ["document_intelligence_node"],
+            "safety_status": "ok",
         }
 
     intents = _classify_intents(raw_query)
@@ -504,6 +529,71 @@ def health_coach_node(state: KinGuardianState) -> dict[str, Any]:
     return _run_specialist_branch(state, node_name="health_coach_node", branch_intent=intent)
 
 
+def document_intelligence_node(state: KinGuardianState) -> dict[str, Any]:
+    """Local-only Document Intelligence node (zero LLM calls; strict consent & scope enforcement)."""
+    from agent.document_extractor import extract_document_drafts
+
+    if state.get("guardrail_blocked"):
+        return {}
+
+    scopes = {str(s).strip().lower() for s in (state.get("authorized_scopes") or [])}
+    if not state.get("consent_verified", False) or "view_documents" not in scopes:
+        return {
+            "guardrail_blocked": True,
+            "safety_status": "scope_denied",
+            "document_drafts": [],
+            "document_unparsed_notes": [],
+            "branch_outputs": [
+                {
+                    "node": "document_intelligence_node",
+                    "intent": "doc_extract",
+                    "ok": False,
+                    "error": "scope_denied",
+                }
+            ],
+        }
+
+    p_name = clean_patient_name(state.get("patient_name"))
+    extraction = extract_document_drafts(
+        raw_text=str(state.get("document_text") or ""),
+        patient_name=p_name,
+    )
+    raw_drafts = list(extraction.get("drafts") or [])
+    omitted_meds = False
+    allowed_drafts: list[dict[str, Any]] = []
+    for draft in raw_drafts:
+        rtype = str(draft.get("resource_type") or "")
+        if rtype not in {"Observation", "MedicationStatement"}:
+            continue
+        if rtype == "MedicationStatement" and "view_medications" not in scopes:
+            omitted_meds = True
+            continue
+        allowed_drafts.append(draft)
+
+    summary = str(extraction.get("summary") or "")
+    if omitted_meds:
+        summary = (
+            f"{summary} MedicationStatement drafts were omitted because "
+            "view_medications consent is required."
+        ).strip()
+
+    return {
+        "document_drafts": allowed_drafts,
+        "document_unparsed_notes": list(extraction.get("unparsed_notes") or []),
+        "branch_outputs": [
+            {
+                "node": "document_intelligence_node",
+                "intent": "doc_extract",
+                "ok": True,
+                "answer": summary,
+                "model_used": "local-document-extractor",
+                "citations": ["Uploaded Document (Local Deterministic Parser)"],
+                "suggestedFollowUps": ["Review each drafted field before saving to the health record."],
+            }
+        ],
+    }
+
+
 def _node_a2ui_composer(state: KinGuardianState) -> dict[str, Any]:
     """Merge parallel specialist outputs deterministically before guardrail_output."""
     if state.get("guardrail_blocked"):
@@ -611,6 +701,7 @@ def _compile_langgraph(checkpointer: Any = None):
         builder.add_node("data_science_node", data_science_node)
         builder.add_node("domain_expert_node", domain_expert_node)
         builder.add_node("health_coach_node", health_coach_node)
+        builder.add_node("document_intelligence_node", document_intelligence_node)
         builder.add_node("a2ui_composer", _node_a2ui_composer)
         builder.add_node("guardrail_output", _node_guardrail_output)
         builder.add_node("memory_and_observability", _node_memory_and_observability)
@@ -625,11 +716,18 @@ def _compile_langgraph(checkpointer: Any = None):
         builder.add_conditional_edges(
             "supervisor_router",
             _route_specialists,
-            ["data_science_node", "domain_expert_node", "health_coach_node", "a2ui_composer"],
+            [
+                "data_science_node",
+                "domain_expert_node",
+                "health_coach_node",
+                "document_intelligence_node",
+                "a2ui_composer",
+            ],
         )
         builder.add_edge("data_science_node", "a2ui_composer")
         builder.add_edge("domain_expert_node", "a2ui_composer")
         builder.add_edge("health_coach_node", "a2ui_composer")
+        builder.add_edge("document_intelligence_node", "a2ui_composer")
         builder.add_edge("a2ui_composer", "guardrail_output")
         builder.add_edge("guardrail_output", "memory_and_observability")
         builder.add_edge("memory_and_observability", END)
@@ -670,6 +768,7 @@ def _run_graph_sync(
                 "data_science_node": data_science_node,
                 "domain_expert_node": domain_expert_node,
                 "health_coach_node": health_coach_node,
+                "document_intelligence_node": document_intelligence_node,
             }
             with ThreadPoolExecutor(max_workers=len(routed)) as pool:
                 futures = [pool.submit(node_map[name], dict(state)) for name in routed]
@@ -696,6 +795,7 @@ async def run_clinical_graph(
     provider: str = "auto",
     language: str = "en-IN",
     care_context: str | None = None,
+    document_text: str | None = None,
     region: str = "IN",
     bearer_token: str | None = None,
     subject_id: str | None = None,
@@ -712,6 +812,9 @@ async def run_clinical_graph(
         "provider": provider,
         "language": language,
         "care_context": care_context,
+        "document_text": document_text,
+        "document_drafts": [],
+        "document_unparsed_notes": [],
         "consent_verified": consent_verified,
         "authorized_scopes": list(authorized_scopes or []),
         "branch_outputs": [],
@@ -731,4 +834,6 @@ async def run_clinical_graph(
         "emergency_number": final_state.get("emergency_number"),
         "intents": final_state.get("intents") or [],
         "routed_nodes": final_state.get("routed_nodes") or [],
+        "document_drafts": list(final_state.get("document_drafts") or []),
+        "document_unparsed_notes": list(final_state.get("document_unparsed_notes") or []),
     }

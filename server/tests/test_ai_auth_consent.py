@@ -71,6 +71,24 @@ def _route_payload(path: str, subject_id: str | None = None) -> dict[str, Any]:
     return {}
 
 
+async def _post_ai_route(client, path: str, *, headers: dict[str, str], subject_id: Optional[str]):
+    if path.endswith("/extract-document"):
+        data = {"patient_name": "Ramesh Sharma"}
+        if subject_id is not None:
+            data["subject_id"] = subject_id
+        return await client.post(
+            path,
+            headers=headers,
+            data=data,
+            files={"file": ("lab.pdf", b"%PDF-1.4\n", "application/pdf")},
+        )
+    return await client.post(
+        path,
+        headers=headers,
+        json=_route_payload(path, subject_id=subject_id),
+    )
+
+
 @pytest.mark.p0
 @pytest.mark.security
 async def test_AI_AUTH_all_registered_routes_reject_missing_invalid_expired_revoked_tokens(
@@ -84,6 +102,7 @@ async def test_AI_AUTH_all_registered_routes_reject_missing_invalid_expired_revo
         ("POST", "/api/v1/ai/appointment-prep"),
         ("POST", "/api/v1/ai/confirm-fhir-write"),
         ("POST", "/api/v1/ai/execute-action"),
+        ("POST", "/api/v1/ai/extract-document"),
         ("GET", "/api/v1/ai/conversations"),
         ("GET", "/api/v1/ai/conversations/{conversation_id}"),
         ("POST", "/api/v1/ai/stt"),
@@ -124,10 +143,10 @@ async def test_AI_AUTH_non_uuid_and_missing_subject_id_refused_on_every_route(
             "/api/v1/ai/appointment-prep",
             "/api/v1/ai/confirm-fhir-write",
             "/api/v1/ai/execute-action",
+            "/api/v1/ai/extract-document",
             "/api/v1/ai/stt",
         ):
-            payload = _route_payload(path, subject_id=bad_subject)
-            resp = await client.post(path, headers=headers, json=payload)
+            resp = await _post_ai_route(client, path, headers=headers, subject_id=bad_subject)
             assert resp.status_code in (400, 422), (
                 f"POST {path} with subject={bad_subject!r} returned {resp.status_code}: {resp.text}"
             )
@@ -157,13 +176,10 @@ async def test_AI_CONSENT_cross_family_subject_returns_403_on_every_route(
         "/api/v1/ai/appointment-prep",
         "/api/v1/ai/confirm-fhir-write",
         "/api/v1/ai/execute-action",
+        "/api/v1/ai/extract-document",
         "/api/v1/ai/stt",
     ):
-        resp = await client.post(
-            path,
-            headers=anjali_headers,
-            json=_route_payload(path, subject_id=fam_b_subj),
-        )
+        resp = await _post_ai_route(client, path, headers=anjali_headers, subject_id=fam_b_subj)
         assert resp.status_code == 403, (
             f"Cross-family POST {path} returned {resp.status_code}: {resp.text}"
         )
@@ -224,13 +240,10 @@ async def test_AI_CONSENT_missing_or_revoked_consent_behavior_across_all_routes(
         "/api/v1/ai/appointment-prep",
         "/api/v1/ai/confirm-fhir-write",
         "/api/v1/ai/execute-action",
+        "/api/v1/ai/extract-document",
         "/api/v1/ai/stt",
     ):
-        resp = await client.post(
-            path,
-            headers=anjali_headers,
-            json=_route_payload(path, subject_id=mom_id),
-        )
+        resp = await _post_ai_route(client, path, headers=anjali_headers, subject_id=mom_id)
         assert resp.status_code == 403, f"Missing consent POST {path} returned {resp.status_code}"
 
     conv_missing = await client.get(
@@ -279,13 +292,10 @@ async def test_AI_CONSENT_missing_or_revoked_consent_behavior_across_all_routes(
         "/api/v1/ai/appointment-prep",
         "/api/v1/ai/confirm-fhir-write",
         "/api/v1/ai/execute-action",
+        "/api/v1/ai/extract-document",
         "/api/v1/ai/stt",
     ):
-        resp = await client.post(
-            path,
-            headers=anjali_headers,
-            json=_route_payload(path, subject_id=dad_id),
-        )
+        resp = await _post_ai_route(client, path, headers=anjali_headers, subject_id=dad_id)
         assert resp.status_code == 403, f"Revoked consent POST {path} returned {resp.status_code}"
 
     conv_list_revoked = await client.get(
@@ -654,9 +664,10 @@ async def test_AI_ASK_order_and_emergency_red_flag_unit(client, make_token, mock
         "/api/v1/ai/appointment-prep",
         "/api/v1/ai/confirm-fhir-write",
         "/api/v1/ai/execute-action",
+        "/api/v1/ai/extract-document",
         "/api/v1/ai/stt",
     ):
-        r = await client.post(path, headers=headers, json=_route_payload(path, subject_id=dad_id))
+        r = await _post_ai_route(client, path, headers=headers, subject_id=dad_id)
         assert r.status_code == 403, f"{path} returned {r.status_code}: {r.text}"
 
     conv_list_denied = await client.get(

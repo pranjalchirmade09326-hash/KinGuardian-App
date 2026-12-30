@@ -9,14 +9,20 @@ import {
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
-import { Sparkles, Send, X, FileText } from 'lucide-react-native';
+import { Sparkles, Send, X, FileText, Upload } from 'lucide-react-native';
 import { formatAIResponse } from '../utils/aiFormatter';
 import { apiClient } from '../services/api-client/client';
 import { AppContext } from '../store/AppContext';
 import { useAuth } from '../hooks/useAuth';
-import { A2UIMessage, A2UISurfaceRenderer } from './A2UISurfaceRenderer';
+import { A2UIMessage, A2UISurfaceRenderer, DraftActionStatus } from './A2UISurfaceRenderer';
+import {
+  classifyFhirSaveError,
+  pickClinicalDocument,
+  SUBJECT_UUID_REGEX,
+  UploadableDocument
+} from '../utils/documentUpload';
 
-const SUBJECT_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export type { UploadableDocument };
 
 function buildDemoSampleAiResponse(
   queryText: string,
@@ -58,16 +64,19 @@ interface AskKinGuardianModalProps {
   onClose: () => void;
   initialQuery?: string;
   currentSubject: string;
+  pickDocumentFile?: () => Promise<UploadableDocument | null>;
 }
 
 export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
   isOpen,
   onClose,
   initialQuery,
-  currentSubject
+  currentSubject,
+  pickDocumentFile
 }) => {
   const context = useContext(AppContext);
-  const { authMode, isDemoSession } = useAuth();
+  const { authMode, isDemoSession, user } = useAuth();
+  const canUploadAndApprove = authMode === 'backend' && !isDemoSession && user?.role === 'coordinator';
   const primaryParentName = context?.primaryParentName || 'Dad';
   const secondaryParentName = context?.secondaryParentName || 'Mom';
   const coordinatorName = context?.coordinatorName || 'You';
@@ -91,7 +100,156 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
   ]);
   const [inputQuery, setInputQuery] = useState('');
   const [loading, setLoading] = useState(false);
+  const [draftStates, setDraftStates] = useState<Record<string, DraftActionStatus>>({});
+  const savingDraftIdsRef = useRef<Set<string>>(new Set());
   const scrollViewRef = useRef<ScrollView>(null);
+
+  const resolveActiveSubject = () => {
+    const matchedParent =
+      context?.familyMembers.find(
+        (p) => p.id === currentSubject || p.backendSubjectId === currentSubject
+      ) || context?.familyMembers[0];
+    const subjectName =
+      matchedParent?.name ||
+      (currentSubject === 'mom'
+        ? context?.secondaryParentName || 'Mom'
+        : context?.primaryParentName || 'Dad');
+    return { matchedParent, subjectName, backendSubjectId: matchedParent?.backendSubjectId };
+  };
+
+  const handleUploadDocument = async () => {
+    if (loading || !canUploadAndApprove) return;
+    const { subjectName, backendSubjectId } = resolveActiveSubject();
+    if (!backendSubjectId || !SUBJECT_UUID_REGEX.test(backendSubjectId)) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-${Date.now()}`,
+          sender: 'ai',
+          senderName: 'KinGuardian AI',
+          text: 'Cannot upload: no valid synced care subject ID is selected.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }
+      ]);
+      return;
+    }
+
+    const picked = await (pickDocumentFile ? pickDocumentFile() : pickClinicalDocument());
+    if (!picked) return;
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `user-doc-${Date.now()}`,
+        sender: 'user',
+        senderName: coordinatorName,
+        text: `Uploaded document for local extraction: ${picked.name}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }
+    ]);
+    setLoading(true);
+
+    try {
+      const jsonRes = await apiClient.ai.extractDocument({
+        file: picked,
+        subject_id: backendSubjectId,
+        patient_name: subjectName,
+        current_bp: context?.currentBP || '120/80 mmHg'
+      });
+      const rawResult = jsonRes?.data || jsonRes;
+      const formatted = formatAIResponse(rawResult);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-${Date.now()}`,
+          sender: 'ai',
+          senderName: 'KinGuardian AI',
+          text: formatted.answer,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          citations: formatted.citations,
+          suggestedFollowUps: formatted.suggestedFollowUps,
+          a2uiMessages: Array.isArray(rawResult?.a2ui_messages)
+            ? rawResult.a2ui_messages
+            : undefined
+        }
+      ]);
+    } catch (err: any) {
+      const detail =
+        err?.statusCode === 403 || err?.status === 403
+          ? 'Access denied: coordinator role and active document consent are required.'
+          : err?.message || 'Unable to process uploaded file locally right now.';
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-${Date.now()}`,
+          sender: 'ai',
+          senderName: 'KinGuardian AI',
+          text: detail,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleA2UIAction = async (actionName: string, actionCtx?: Record<string, any>) => {
+    if (actionName !== 'approve_fhir_write') return;
+
+    if (!canUploadAndApprove) {
+      return;
+    }
+
+    const draftId = String(actionCtx?.draft_id || '').trim();
+    const resourceType = actionCtx?.resource_type as 'Observation' | 'MedicationStatement' | undefined;
+    const subjectId = String(actionCtx?.subject_id || '').trim();
+    if (!draftId || !subjectId || (resourceType !== 'Observation' && resourceType !== 'MedicationStatement')) {
+      return;
+    }
+
+    const existingState = draftStates[draftId]?.state;
+    if (
+      savingDraftIdsRef.current.has(draftId) ||
+      existingState === 'saving' ||
+      existingState === 'committed' ||
+      existingState === 'needs_check'
+    ) {
+      return;
+    }
+
+    savingDraftIdsRef.current.add(draftId);
+    setDraftStates((prev) => ({
+      ...prev,
+      [draftId]: { state: 'saving', message: 'Saving record with coordinator approval...' }
+    }));
+
+    try {
+      const res = await apiClient.ai.confirmFhirWrite({
+        draft_id: draftId,
+        resource_type: resourceType,
+        subject_id: subjectId,
+        approved: true
+      });
+      const confirmedUpstream = Boolean(res?.data?.upstream_fhir_committed);
+      setDraftStates((prev) => ({
+        ...prev,
+        [draftId]: confirmedUpstream
+          ? { state: 'committed', message: 'Saved to Health Record.' }
+          : {
+              state: 'rejected',
+              message:
+                'Draft was not confirmed as saved to the health record server. Check status before retrying.'
+            }
+      }));
+    } catch (err: any) {
+      setDraftStates((prev) => ({
+        ...prev,
+        [draftId]: classifyFhirSaveError(err)
+      }));
+    } finally {
+      savingDraftIdsRef.current.delete(draftId);
+    }
+  };
 
   useEffect(() => {
     if (initialQuery && isOpen) {
@@ -296,7 +454,12 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
                 </Text>
 
                 {isAi && m.a2uiMessages && m.a2uiMessages.length > 0 && (
-                  <A2UISurfaceRenderer messages={m.a2uiMessages} compact />
+                  <A2UISurfaceRenderer
+                    messages={m.a2uiMessages}
+                    onAction={handleA2UIAction}
+                    draftStates={draftStates}
+                    compact
+                  />
                 )}
 
                 {/* Citations */}
@@ -357,6 +520,17 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
 
         {/* Input Bar */}
         <View className="flex-row items-center bg-neutral-50 rounded-full p-1.5 gap-2 border border-neutral-200">
+          {canUploadAndApprove && (
+            <TouchableOpacity
+              testID="upload-clinical-doc-btn"
+              accessibilityLabel="Upload clinical PDF or image"
+              onPress={handleUploadDocument}
+              disabled={loading}
+              className="w-9 h-9 rounded-full bg-white border border-neutral-200 items-center justify-center active:scale-95"
+            >
+              <Upload size={14} color="#007aff" />
+            </TouchableOpacity>
+          )}
           <TextInput
             value={inputQuery}
             onChangeText={setInputQuery}
