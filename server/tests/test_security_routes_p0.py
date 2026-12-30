@@ -49,6 +49,7 @@ _ENFORCED_401_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/ai/conversations"),
     ("GET", "/api/v1/ai/conversations/{conversation_id}"),
     ("POST", "/api/v1/ai/stt"),
+    ("POST", "/api/v1/iot/open-wearables/webhook"),
 }
 
 # Routes checking auth manually inside handler AFTER Pydantic/DB steps (missing Depends(require_authenticated_session))

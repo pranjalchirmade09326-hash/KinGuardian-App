@@ -41,19 +41,86 @@ def _fhir_response(data: dict, accept: Optional[str], code: int = 200) -> JSONRe
     return JSONResponse(content=data, status_code=code, media_type=media_type)
 
 
+_UPSTREAM_READ_PERMISSIONS: dict[str, str] = {
+    "Observation": "observation:read",
+    "Condition": "condition:read",
+}
+
+
+async def _resolve_upstream_fhir_target(subject_uuid: str) -> tuple[str, str]:
+    """Resolve verified server-side (org_id, fhir_patient_id) from care_subjects; refuse if unmapped."""
+    res = await query(
+        "SELECT family_id, fhir_patient_id FROM care_subjects WHERE id = %s LIMIT 1;",
+        [str(subject_uuid)],
+    )
+    if not res.rows:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "FHIR_MAPPING_REQUIRED",
+            "Access denied: verified care subject record required.",
+        )
+    row = res.rows[0]
+    org_id = str(row.get("family_id") or "").strip()
+    raw_pat = str(row.get("fhir_patient_id") or "").strip()
+    fhir_pat_id = raw_pat[len("Patient/") :] if raw_pat.startswith("Patient/") else raw_pat
+    if not org_id or not fhir_pat_id:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "FHIR_MAPPING_REQUIRED",
+            "Access denied: verified org and FHIR patient mapping required.",
+        )
+    return org_id, fhir_pat_id
+
+
+def _bundle_matches_patient(body: dict[str, Any], expected_patient_id: str) -> bool:
+    if body.get("resourceType") != "Bundle":
+        return False
+    entries = body.get("entry")
+    if not isinstance(entries, list) or not entries:
+        return False
+    expected_ref = f"Patient/{expected_patient_id}"
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return False
+        res = entry.get("resource")
+        if not isinstance(res, dict):
+            return False
+        ref = (res.get("subject") or res.get("patient") or {}).get("reference")
+        if ref not in (expected_ref, expected_patient_id):
+            return False
+    return True
+
+
 async def _try_upstream_search(
     resource_type: str,
-    patient_ref: str,
+    subject_uuid: str,
+    *,
+    actor_sub: Optional[str] = None,
     extra_params: Optional[dict[str, Any]] = None,
 ) -> Optional[dict[str, Any]]:
-    """Query naveenraj-g/fhir-server when configured and return Bundle if non-empty."""
+    """Query naveenraj-g/fhir-server with verified org/patient/read permission when configured."""
     if not is_fhir_server_configured():
         return None
-    params = {"patient": patient_ref, **(extra_params or {})}
-    res = await fhir_request("GET", resource_type, params=params)
+    perm = _UPSTREAM_READ_PERMISSIONS.get(resource_type)
+    if not perm:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "FORBIDDEN",
+            f"Unsupported upstream FHIR search resource: {resource_type}",
+        )
+    org_id, fhir_pat_id = await _resolve_upstream_fhir_target(subject_uuid)
+    params = {"patient": f"Patient/{fhir_pat_id}", **(extra_params or {})}
+    res = await fhir_request(
+        "GET",
+        resource_type,
+        params=params,
+        sub=actor_sub or "kinguardian-service",
+        org_id=org_id,
+        permissions=[perm],
+    )
     if res and res[0] < 400:
         body = res[1]
-        if body.get("resourceType") == "Bundle" and body.get("entry"):
+        if _bundle_matches_patient(body, fhir_pat_id):
             body.setdefault("source_of_truth", "FHIR")
             return body
     return None
@@ -109,9 +176,15 @@ async def get_fhir_patient(
     if not res.rows:
         raise AppError("Access denied.", status.HTTP_403_FORBIDDEN, "FORBIDDEN")
     row = res.rows[0]
-    fhir_pat_id = row.get("fhir_patient_id") or str(row["id"])
     if is_fhir_server_configured():
-        up_get = await fhir_request("GET", f"Patient/{fhir_pat_id}")
+        org_id, fhir_pat_id = await _resolve_upstream_fhir_target(str(subj["id"]))
+        up_get = await fhir_request(
+            "GET",
+            f"Patient/{fhir_pat_id}",
+            sub=str(subj.get("_actor_sub") or "kinguardian-service"),
+            org_id=org_id,
+            permissions=["patient:read"],
+        )
         if up_get and up_get[0] == 200 and up_get[1].get("resourceType") == "Patient":
             return _fhir_response(up_get[1], accept)
     patient = {
@@ -251,7 +324,9 @@ async def _assert_fhir_access(
             status.HTTP_403_FORBIDDEN, exc.code, "Access denied: consent inactive."
         ) from exc
 
-    return subj
+    subj_out = dict(subj)
+    subj_out["_actor_sub"] = user_id
+    return subj_out
 
 
 @fhir_router.get("/Observation")
@@ -262,8 +337,13 @@ async def search_fhir_observations(
     authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     """Return wearable snapshots as a FHIR R4 Bundle of Observation resources (LOINC coded)."""
-    await _assert_fhir_access(patient, authorization, "Observation")
-    upstream_bundle = await _try_upstream_search("Observation", f"Patient/{patient}", {"_count": limit})
+    subj = await _assert_fhir_access(patient, authorization, "Observation")
+    upstream_bundle = await _try_upstream_search(
+        "Observation",
+        str(subj["id"]),
+        actor_sub=str(subj.get("_actor_sub") or ""),
+        extra_params={"_count": limit},
+    )
     if upstream_bundle:
         return _fhir_response(upstream_bundle, accept)
     res = await query(
@@ -362,7 +442,12 @@ async def create_fhir_observation(
     authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     """Validate and store a FHIR R4 Observation snapshot into wearable_snapshots."""
-    await _assert_fhir_access(payload.subject_id, authorization, "Observation")
+    subj = await _assert_fhir_access(payload.subject_id, authorization, "Observation")
+    authorized_subject_id = str(subj["id"])
+    if is_fhir_server_configured():
+        org_id, fhir_pat_id = await _resolve_upstream_fhir_target(authorized_subject_id)
+    else:
+        org_id, fhir_pat_id = "", ""
     if payload.systolic is not None and payload.diastolic is not None:
         if payload.systolic <= payload.diastolic or (payload.systolic - payload.diastolic) < 15:
             raise AppError(
@@ -381,7 +466,7 @@ async def create_fhir_observation(
         RETURNING *;
         """,
         [
-            payload.subject_id,
+            authorized_subject_id,
             payload.provider,
             payload.steps or 0,
             bp_str,
@@ -405,11 +490,22 @@ async def create_fhir_observation(
             "coding": [{"system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel"}],
             "text": "Blood pressure & vitals",
         },
-        "subject": {"reference": f"Patient/{payload.subject_id}"},
+        "subject": {"reference": f"Patient/{authorized_subject_id}"},
         "valueString": f"BP {bp_str} mmHg, HR {row.get('heart_rate', 72)} bpm",
     }
     if is_fhir_server_configured():
-        await fhir_request("POST", "Observation", json_body=obs_resource)
+        upstream_obs = {
+            **obs_resource,
+            "subject": {"reference": f"Patient/{fhir_pat_id}"},
+        }
+        await fhir_request(
+            "POST",
+            "Observation",
+            json_body=upstream_obs,
+            sub=str(subj.get("_actor_sub") or "kinguardian-service"),
+            org_id=org_id,
+            permissions=["observation:create"],
+        )
     return _fhir_response(
         obs_resource,
         accept,
@@ -652,8 +748,12 @@ async def search_fhir_conditions(
     authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     """Return active clinical conditions directly from FHIR R4 without creating a duplicate KinGuardian source of truth (FHIR-003)."""
-    await _assert_fhir_access(patient, authorization, "Condition")
-    upstream_bundle = await _try_upstream_search("Condition", f"Patient/{patient}")
+    subj = await _assert_fhir_access(patient, authorization, "Condition")
+    upstream_bundle = await _try_upstream_search(
+        "Condition",
+        str(subj["id"]),
+        actor_sub=str(subj.get("_actor_sub") or ""),
+    )
     if upstream_bundle:
         return _fhir_response(upstream_bundle, accept)
     subj_res = await query("SELECT id, name, relationship FROM care_subjects WHERE id = %s LIMIT 1;", [str(patient)])

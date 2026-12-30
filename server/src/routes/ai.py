@@ -973,23 +973,71 @@ async def confirm_fhir_write(
             "Explicit user approval is required before committing to FHIR.",
         )
 
-    allowed_types = {"Observation", "MedicationStatement", "AllergyIntolerance", "Condition", "CarePlan", "DiagnosticReport"}
-    if payload.resource_type not in allowed_types:
+    create_permissions = {
+        "Observation": "observation:create",
+        "MedicationStatement": "medication_statement:create",
+        "AllergyIntolerance": "allergy_intolerance:create",
+        "Condition": "condition:create",
+        "CarePlan": "care_plan:create",
+        "DiagnosticReport": "diagnostic_report:create",
+    }
+    perm = create_permissions.get(payload.resource_type)
+    if not perm:
         raise AppError(
             status.HTTP_400_BAD_REQUEST,
             "INVALID_FHIR_RESOURCE",
             f"Unsupported FHIR write resource_type: {payload.resource_type}",
         )
 
+    org_id = str(access.get("family_id") or "").strip()
+    if not org_id or not actor_id:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "FORBIDDEN",
+            "Access denied: verified actor and organization scope required.",
+        )
+
+    sanitized_payload = {
+        k: v
+        for k, v in (payload.resource_payload or {}).items()
+        if k not in {"resourceType", "subject", "patient", "id", "meta", "org_id"}
+    }
+    patient_field = "patient" if payload.resource_type == "AllergyIntolerance" else "subject"
     fhir_body = {
+        **sanitized_payload,
         "resourceType": payload.resource_type,
-        "subject": {"reference": f"Patient/{authorized_subject_id}"},
-        **payload.resource_payload,
+        patient_field: {"reference": f"Patient/{authorized_subject_id}"},
     }
     upstream_committed = False
     upstream_resp = None
     if is_fhir_server_configured():
-        res = await fhir_request("POST", payload.resource_type, json_body=fhir_body)
+        subj_res = await query(
+            "SELECT family_id, fhir_patient_id FROM care_subjects WHERE id = %s LIMIT 1;",
+            [authorized_subject_id],
+        )
+        row = subj_res.rows[0] if subj_res.rows else {}
+        org_id = str(row.get("family_id") or "").strip()
+        raw_pat = str(row.get("fhir_patient_id") or "").strip()
+        fhir_pat_id = raw_pat[len("Patient/") :] if raw_pat.startswith("Patient/") else raw_pat
+        if not org_id or not fhir_pat_id:
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "FHIR_MAPPING_REQUIRED",
+                "Access denied: verified org and FHIR patient mapping required.",
+            )
+        upstream_body = {
+            **sanitized_payload,
+            "resourceType": payload.resource_type,
+            patient_field: {"reference": f"Patient/{fhir_pat_id}"},
+        }
+        res = await fhir_request(
+            "POST",
+            payload.resource_type,
+            json_body=upstream_body,
+            sub=actor_id,
+            org_id=org_id,
+            permissions=[perm],
+        )
         if res and res[0] < 300:
             upstream_committed = True
             upstream_resp = res[1]
