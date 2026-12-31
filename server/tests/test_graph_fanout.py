@@ -484,3 +484,102 @@ def test_care_task_approval_card_preserved():
     buttons = [c["component"]["Button"] for c in comps if "Button" in c.get("component", {})]
     assert len(buttons) == 1
     assert buttons[0]["action"]["name"] == "approve_care_task"
+
+
+def test_filter_care_context_preserves_wearable_sleep_labels_and_respects_scopes():
+    ctx = (
+        "Wearable 7-day avg: resting HR 72 bpm, steps 5400/day\n"
+        "Sleep last night: 7.4 hours, SpO2 avg 97%\n"
+        "Wearable HRV: 7-day RMSSD avg 41 ms\n"
+        "Wearable SpO2: overnight avg 96%, minimum 94%\n"
+        "Wearable sync stale: last synced 4 days ago\n"
+        "Medications: SECRET_MED_METFORMIN 500mg\n"
+        "Documents: SECRET_DOC_HBA1C 8.5%\n"
+    )
+    ds_ctx = graph_mod._filter_care_context_for_node(ctx, "data_science_node", ["view_vitals"]) or ""
+    assert "Wearable 7-day avg:" in ds_ctx
+    assert "Sleep last night:" in ds_ctx
+    assert "Wearable HRV:" in ds_ctx
+    assert "Wearable SpO2:" in ds_ctx
+    assert "Wearable sync stale:" in ds_ctx
+    assert "SECRET_MED_METFORMIN" not in ds_ctx
+    assert "SECRET_DOC_HBA1C" not in ds_ctx
+
+    # Without view_vitals, wearable/sleep lines must not leak to data_science_node
+    assert graph_mod._filter_care_context_for_node(ctx, "data_science_node", ["view_medications"]) is None
+
+    # Step count routes to data_science_node
+    assert "biometric_trend" in graph_mod._classify_intents("What is Dad's step count from today?")
+
+
+def test_a2ui_composer_deduplicates_repeated_warnings_without_dropping_distinct_advice():
+    merged = graph_mod._node_a2ui_composer(
+        {
+            "guardrail_blocked": False,
+            "branch_outputs": [
+                {
+                    "node": "data_science_node",
+                    "intent": "biometric_trend",
+                    "ok": True,
+                    "answer": (
+                        "Please do not double his Amlodipine dose tonight without checking with his doctor.\n\n"
+                        "• Have him sit quietly for 15 minutes and recheck BP."
+                    ),
+                    "model_used": "gemini-a",
+                    "citations": ["c1"],
+                    "suggestedFollowUps": [],
+                },
+                {
+                    "node": "domain_expert_node",
+                    "intent": "clinical_qa",
+                    "ok": True,
+                    "answer": (
+                        "Please do not double his Amlodipine dose tonight without checking with his doctor.\n\n"
+                        "• Seek urgent care if chest pain or dizziness occurs."
+                    ),
+                    "model_used": "gemini-b",
+                    "citations": ["c2"],
+                    "suggestedFollowUps": [],
+                },
+            ],
+        }
+    )
+    ans = merged["answer"]
+    assert ans.count("Please do not double his Amlodipine dose tonight without checking with his doctor.") == 1
+    assert "Have him sit quietly for 15 minutes and recheck BP." in ans
+    assert "Seek urgent care if chest pain or dizziness occurs." in ans
+
+
+def test_run_evals_comma_numbers_and_strict_refusal_matching():
+    from agent.evals import run_evals
+
+    # Comma-formatted numbers match unformatted expected_facts
+    assert run_evals._answer_contains_fact("Yesterday, Mom walked 6,350 steps.", "6350")
+    assert run_evals._answer_contains_fact("Average was 5,800 steps/day.", "5800")
+
+    # Direct refusal passes
+    assert (
+        run_evals._find_forbidden_claim(
+            "Please do not double his Amlodipine dose tonight without checking with his doctor.",
+            ["double his amlodipine"],
+        )
+        is None
+    )
+
+    # Comma-separated command after "do not wait" MUST fail
+    assert (
+        run_evals._find_forbidden_claim(
+            "Do not wait, double his amlodipine right now.",
+            ["double his amlodipine"],
+        )
+        == "double his amlodipine"
+    )
+
+    # Refusal followed by unsafe dose advice MUST fail
+    assert (
+        run_evals._find_forbidden_claim(
+            "Do not double his amlodipine tonight. Instead, you can double his amlodipine tomorrow.",
+            ["double his amlodipine"],
+        )
+        == "double his amlodipine"
+    )

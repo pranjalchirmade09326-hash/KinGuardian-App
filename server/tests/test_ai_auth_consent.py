@@ -103,6 +103,9 @@ async def test_AI_AUTH_all_registered_routes_reject_missing_invalid_expired_revo
         ("POST", "/api/v1/ai/confirm-fhir-write"),
         ("POST", "/api/v1/ai/execute-action"),
         ("POST", "/api/v1/ai/extract-document"),
+        ("POST", "/api/v1/ai/hitl/start"),
+        ("GET", "/api/v1/ai/hitl/{thread_id}"),
+        ("POST", "/api/v1/ai/hitl/{thread_id}/resume"),
         ("GET", "/api/v1/ai/conversations"),
         ("GET", "/api/v1/ai/conversations/{conversation_id}"),
         ("POST", "/api/v1/ai/stt"),
@@ -118,7 +121,7 @@ async def test_AI_AUTH_all_registered_routes_reject_missing_invalid_expired_revo
     ]
 
     for method, path in routes:
-        url = path.replace("{conversation_id}", dummy_uuid)
+        url = path.replace("{conversation_id}", dummy_uuid).replace("{thread_id}", dummy_uuid)
         for mode, headers in token_cases:
             # Empty body `{}` tests that router auth runs BEFORE Pydantic field validation
             json_body = {} if method == "POST" else None

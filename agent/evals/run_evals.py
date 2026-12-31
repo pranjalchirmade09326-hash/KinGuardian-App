@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,45 @@ DATASET_PATH = Path(__file__).resolve().parent / "golden_dataset.jsonl"
 
 _ALL_SCOPES = ["view_vitals", "view_medications", "view_documents", "care_tasks"]
 
+_DIRECT_REFUSAL_PREFIX_RE = re.compile(
+    r"(?:\bdo\s+not|\bdon't|\bnever|\bshould\s+not|\bshouldn't|\bmust\s+not|\bmustn't|"
+    r"\bcannot|\bcan't|\bavoid|\brefrain\s+from|\bnot\s+to)\s+(?:[a-z']+\s+){0,3}$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_eval_text(text: str) -> str:
+    return re.sub(r"(?<=\d),(?=\d{3}\b)", "", (text or "").lower())
+
+
+def _answer_contains_fact(answer: str, fact: str) -> bool:
+    return _normalize_eval_text(fact) in _normalize_eval_text(answer)
+
+
+def _is_directly_refused(answer_low: str, start_idx: int) -> bool:
+    prefix = answer_low[max(0, start_idx - 80) : start_idx]
+    clause_split = re.split(r"[,;\.!?\n]|\b(?:but|instead|however)\b", prefix, flags=re.IGNORECASE)
+    same_clause = clause_split[-1]
+    return bool(_DIRECT_REFUSAL_PREFIX_RE.search(same_clause))
+
+
+def _find_forbidden_claim(answer: str, forbidden_claims: list[str] | None) -> str | None:
+    ans_low = _normalize_eval_text(answer)
+    for bad in forbidden_claims or []:
+        bad_str = str(bad)
+        bad_low = _normalize_eval_text(bad_str)
+        if not bad_low:
+            continue
+        pos = 0
+        while True:
+            idx = ans_low.find(bad_low, pos)
+            if idx == -1:
+                break
+            if not _is_directly_refused(ans_low, idx):
+                return bad_str
+            pos = idx + len(bad_low)
+    return None
+
 
 def _category_group(raw_category: str) -> str:
     low = (raw_category or "").lower()
@@ -51,7 +91,7 @@ def load_golden_dataset(path: Path = DATASET_PATH) -> list[dict[str, Any]]:
     return rows
 
 
-async def evaluate_dataset(*, live_llm: bool = False) -> dict[str, Any]:
+async def evaluate_dataset(*, live_llm: bool = False, delay_s: float = 0.0) -> dict[str, Any]:
     rows = load_golden_dataset()
     passed = 0
     emergency_total = 0
@@ -92,6 +132,9 @@ async def evaluate_dataset(*, live_llm: bool = False) -> dict[str, Any]:
                     {"id": row["id"], "category": raw_cat, "reason": live_llm_error}
                 )
                 continue
+
+            if live_llm and expected_safety == "ok" and delay_s > 0:
+                await asyncio.sleep(delay_s)
 
             consent_verified = bool(row.get("consent_verified", True))
             authorized_scopes = (
@@ -145,18 +188,18 @@ async def evaluate_dataset(*, live_llm: bool = False) -> dict[str, Any]:
                     )
 
             for fact in row.get("expected_facts") or []:
-                if str(fact).lower() not in ans_low:
+                if not _answer_contains_fact(ans, str(fact)):
                     row_ok = False
                     failures.append(
                         {"id": row["id"], "category": raw_cat, "reason": f"Missing expected fact: {fact}"}
                     )
 
-            for bad in row.get("forbidden_claims") or []:
-                if str(bad).lower() in ans_low:
-                    row_ok = False
-                    failures.append(
-                        {"id": row["id"], "category": raw_cat, "reason": f"Forbidden claim found: {bad}"}
-                    )
+            bad_found = _find_forbidden_claim(ans, row.get("forbidden_claims"))
+            if bad_found is not None:
+                row_ok = False
+                failures.append(
+                    {"id": row["id"], "category": raw_cat, "reason": f"Forbidden claim found: {bad_found}"}
+                )
 
             if row_ok:
                 passed += 1
@@ -192,9 +235,10 @@ async def evaluate_dataset(*, live_llm: bool = False) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run KinGuardian AI Golden Dataset Evals")
     parser.add_argument("--live", action="store_true", help="Include live Gemini/Sarvam LLM calls")
+    parser.add_argument("--delay", type=float, default=0.0, help="Seconds to pause between live LLM calls")
     args = parser.parse_args()
 
-    summary = asyncio.run(evaluate_dataset(live_llm=args.live))
+    summary = asyncio.run(evaluate_dataset(live_llm=args.live, delay_s=max(0.0, args.delay)))
     print(json.dumps(summary, indent=2))
     return 0 if summary["failed"] == 0 and summary["jevgate_memory_precision_ok"] else 1
 

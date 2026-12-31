@@ -7,6 +7,7 @@ import inspect
 import logging
 import operator
 import os
+import re
 import time
 import uuid
 from typing import Annotated, Any, Optional, TypedDict
@@ -154,6 +155,7 @@ def _classify_intents(query_text: str) -> list[str]:
         "spo2",
         "sleep",
         "steps",
+        "step count",
         "trend",
         "7-day",
         "30-day",
@@ -328,6 +330,33 @@ def _node_supervisor_router(state: KinGuardianState) -> dict[str, Any]:
     }
 
 
+_VITALS_LABELS = (
+    "vitals",
+    "wearable",
+    "activity",
+    "sleep",
+    "bp",
+    "heart rate",
+    "hrv",
+    "spo2",
+    "steps",
+    "sync",
+)
+_MED_LABELS = ("medications", "medication", "allergies", "allergy", "appointments", "appointment")
+_DOC_LABELS = ("documents", "document", "labs", "lab")
+_TASK_LABELS = ("care_tasks", "care_task", "tasks", "task", "routine", "appointments", "appointment")
+
+
+def _line_matches_label(low_line: str, label_tokens: tuple[str, ...]) -> bool:
+    if ":" not in low_line:
+        return False
+    label = low_line.split(":", 1)[0].strip()
+    return any(
+        label == tok or label.startswith(f"{tok} ") or f" {tok}" in label
+        for tok in label_tokens
+    )
+
+
 def _filter_care_context_for_node(
     care_context: Optional[str],
     node_name: str,
@@ -337,34 +366,35 @@ def _filter_care_context_for_node(
     if not care_context or not str(care_context).strip():
         return None
     scopes = {str(s).strip().lower() for s in (authorized_scopes or [])}
-    allowed_prefixes: list[str] = []
+    allowed_labels: list[str] = []
 
     if node_name == "data_science_node":
         if "view_vitals" in scopes:
-            allowed_prefixes.extend(("vitals:", "wearable:", "activity:", "sleep:", "bp:", "heart rate:"))
+            allowed_labels.extend(_VITALS_LABELS)
     elif node_name == "domain_expert_node":
         if "view_vitals" in scopes:
-            allowed_prefixes.extend(("vitals:", "wearable:", "bp:"))
+            allowed_labels.extend(_VITALS_LABELS)
         if "view_medications" in scopes:
-            allowed_prefixes.extend(("medications:", "medication:", "allergies:", "appointments:"))
+            allowed_labels.extend(_MED_LABELS)
         if "view_documents" in scopes:
-            allowed_prefixes.extend(("documents:", "document:", "labs:", "lab:"))
+            allowed_labels.extend(_DOC_LABELS)
     elif node_name == "health_coach_node":
         if "view_vitals" in scopes:
-            allowed_prefixes.extend(("vitals:", "activity:", "sleep:", "steps:"))
+            allowed_labels.extend(("vitals", "activity", "sleep", "steps", "wearable", "bp", "heart rate"))
         if "care_tasks" in scopes:
-            allowed_prefixes.extend(("care_tasks:", "tasks:", "routine:", "appointments:"))
+            allowed_labels.extend(_TASK_LABELS)
 
-    if not allowed_prefixes:
+    if not allowed_labels:
         return None
 
+    label_tuple = tuple(dict.fromkeys(allowed_labels))
     kept: list[str] = []
     for raw_line in str(care_context).splitlines():
         line = raw_line.strip()
         if not line:
             continue
         low = line.lower()
-        if any(low.startswith(pref) for pref in allowed_prefixes):
+        if _line_matches_label(low, label_tuple):
             kept.append(line)
         elif ":" not in line and node_name != "health_coach_node" and "view_vitals" in scopes:
             kept.append(line)
@@ -594,6 +624,29 @@ def document_intelligence_node(state: KinGuardianState) -> dict[str, Any]:
     }
 
 
+def _merge_branch_answers(answers: list[str]) -> str:
+    """Merge parallel specialist answers while deduplicating identical paragraphs/lines."""
+    seen_blocks: set[str] = set()
+    kept_blocks: list[str] = []
+    for ans in answers:
+        for raw_block in re.split(r"\n{2,}", ans.strip()):
+            block = raw_block.strip()
+            if not block:
+                continue
+            lines_out: list[str] = []
+            for raw_line in block.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                norm = re.sub(r"\s+", " ", line).lower()
+                if norm not in seen_blocks:
+                    seen_blocks.add(norm)
+                    lines_out.append(line)
+            if lines_out:
+                kept_blocks.append("\n".join(lines_out))
+    return "\n\n".join(kept_blocks)
+
+
 def _node_a2ui_composer(state: KinGuardianState) -> dict[str, Any]:
     """Merge parallel specialist outputs deterministically before guardrail_output."""
     if state.get("guardrail_blocked"):
@@ -619,7 +672,7 @@ def _node_a2ui_composer(state: KinGuardianState) -> dict[str, Any]:
             "suggestedFollowUps": ["Retry question", "View recorded care timeline"],
         }
 
-    merged_answer = "\n\n".join(str(item["answer"]).strip() for item in succeeded)
+    merged_answer = _merge_branch_answers([str(item["answer"]) for item in succeeded])
     merged_citations: list[str] = []
     merged_followups: list[str] = []
     for item in succeeded:
