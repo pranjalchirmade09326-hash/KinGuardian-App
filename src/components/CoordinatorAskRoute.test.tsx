@@ -1,10 +1,15 @@
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import CoordinatorAskRoute from '../../app/(coordinator)/ask';
 import { AppContext } from '../store/AppContext';
 import { useAuth } from '../hooks/useAuth';
 import { apiClient } from '../services/api-client/client';
 import * as DocumentPicker from 'expo-document-picker';
 
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() }
+}));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('../components/DeviceFrame', () => ({
@@ -22,10 +27,15 @@ jest.mock('../services/api-client/client', () => ({
     ai: {
       ask: jest.fn(),
       extractDocument: jest.fn(),
-      confirmFhirWrite: jest.fn()
+      confirmFhirWrite: jest.fn(),
+      hitlStart: jest.fn(),
+      hitlGet: jest.fn(),
+      hitlResume: jest.fn()
     }
   }
 }));
+
+const THREAD_UUID = '99999999-9999-4999-8999-999999999992';
 
 const DAD_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const DRAFT_UUID = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd9';
@@ -123,10 +133,16 @@ test('coordinator ask screen picks PDF via expo-document-picker, uploads via ext
     canceled: false,
     assets: [{ uri: 'file:///lab.pdf', name: 'lab.pdf', mimeType: 'application/pdf' }]
   });
+  (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
+  (AsyncStorage.setItem as jest.Mock).mockResolvedValue(undefined);
   (apiClient.ai.extractDocument as jest.Mock).mockResolvedValue(EXTRACT_RES);
+  (apiClient.ai.hitlStart as jest.Mock).mockResolvedValue({
+    success: true,
+    data: { thread_id: THREAD_UUID, status: 'pending' }
+  });
 
   let resolveConfirm!: (v: any) => void;
-  (apiClient.ai.confirmFhirWrite as jest.Mock).mockReturnValue(
+  (apiClient.ai.hitlResume as jest.Mock).mockReturnValue(
     new Promise((res) => {
       resolveConfirm = res;
     })
@@ -152,10 +168,12 @@ test('coordinator ask screen picks PDF via expo-document-picker, uploads via ext
     fireEvent.press(saveBtn);
   });
 
-  expect(apiClient.ai.confirmFhirWrite).toHaveBeenCalledTimes(1);
-  expect(apiClient.ai.confirmFhirWrite).toHaveBeenCalledWith({
-    draft_id: DRAFT_UUID,
-    resource_type: 'Observation',
+  await waitFor(() => {
+    expect(apiClient.ai.hitlStart).toHaveBeenCalledTimes(1);
+    expect(apiClient.ai.hitlResume).toHaveBeenCalledTimes(1);
+  });
+  expect(apiClient.ai.confirmFhirWrite).not.toHaveBeenCalled();
+  expect(apiClient.ai.hitlResume).toHaveBeenCalledWith(THREAD_UUID, {
     subject_id: DAD_UUID,
     approved: true
   });
@@ -163,7 +181,13 @@ test('coordinator ask screen picks PDF via expo-document-picker, uploads via ext
   await act(async () => {
     resolveConfirm({
       success: true,
-      data: { committed: true, confirmed: true, upstream_fhir_committed: true, draft_id: DRAFT_UUID }
+      data: {
+        thread_id: THREAD_UUID,
+        status: 'committed',
+        committed: true,
+        confirmed: true,
+        upstream_fhir_committed: true
+      }
     });
   });
 
@@ -182,8 +206,14 @@ test('coordinator ask screen never claims saved when FHIR server is not configur
     canceled: false,
     assets: [{ uri: 'file:///lab.pdf', name: 'lab.pdf', mimeType: 'application/pdf' }]
   });
+  (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
+  (AsyncStorage.setItem as jest.Mock).mockResolvedValue(undefined);
   (apiClient.ai.extractDocument as jest.Mock).mockResolvedValue(EXTRACT_RES);
-  (apiClient.ai.confirmFhirWrite as jest.Mock).mockRejectedValue({
+  (apiClient.ai.hitlStart as jest.Mock).mockResolvedValue({
+    success: true,
+    data: { thread_id: THREAD_UUID, status: 'pending' }
+  });
+  (apiClient.ai.hitlResume as jest.Mock).mockRejectedValue({
     statusCode: 503,
     code: 'FHIR_SERVER_NOT_CONFIGURED',
     message: 'Health record server is not configured; draft was not saved.'

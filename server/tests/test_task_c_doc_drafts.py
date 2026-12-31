@@ -161,6 +161,39 @@ class _FakeDraftStore:
                 return QueryResult(rows=[{"id": did}], row_count=1)
             return QueryResult(rows=[], row_count=0)
 
+        if "insert into ai_hitl_threads" in low:
+            if not hasattr(self, "threads"):
+                self.threads = {}
+            tid, uid, sid, fid, atype, did, summary = params[:7]
+            self.threads[str(tid)] = {
+                "thread_id": str(tid), "user_id": str(uid), "subject_id": str(sid),
+                "family_id": str(fid), "action_type": str(atype), "draft_id": str(did),
+                "summary": str(summary), "status": "pending", "result_json": None,
+            }
+            return QueryResult(rows=[{"thread_id": str(tid)}], row_count=1)
+
+        if "from ai_hitl_threads" in low and low.startswith("select"):
+            tid, uid, sid, fid = [str(x) for x in params[:4]]
+            row = getattr(self, "threads", {}).get(tid)
+            if row and row["user_id"] == uid and row["subject_id"] == sid and row["family_id"] == fid:
+                return QueryResult(rows=[dict(row)], row_count=1)
+            return QueryResult(rows=[], row_count=0)
+
+        if "update ai_hitl_threads" in low:
+            if "set status = 'resuming'" in low:
+                tid, uid, sid, fid = [str(x) for x in params[:4]]
+                row = getattr(self, "threads", {}).get(tid)
+                if row and row["user_id"] == uid and row["subject_id"] == sid and row["family_id"] == fid and row["status"] == "pending":
+                    row["status"] = "resuming"
+                    return QueryResult(rows=[{"thread_id": tid}], row_count=1)
+                return QueryResult(rows=[], row_count=0)
+            if "set status = %s" in low:
+                row = getattr(self, "threads", {}).get(str(params[2]))
+                if row:
+                    row["status"] = str(params[0])
+                return QueryResult(rows=[{"thread_id": str(params[2])}], row_count=1)
+            return QueryResult(rows=[], row_count=0)
+
         if "insert into audit_log" in low:
             self.audits.append((sql, params))
             return QueryResult(rows=[], row_count=1)
@@ -614,7 +647,7 @@ def test_confirm_fhir_write_coordinator_only_single_use_and_server_stored_payloa
     assert "approve_fhir_write" in r_stream.text
     assert "7.1 %" in r_stream.text
 
-    # Client resource_payload is REJECTED (400) when draft_id is provided and draft stays intact
+    # Direct confirm-fhir-write bypass (with or without client payload) is REJECTED (403) and draft stays intact
     r_tampered = client.post(
         "/api/v1/ai/confirm-fhir-write",
         headers=anjali_headers,
@@ -629,45 +662,53 @@ def test_confirm_fhir_write_coordinator_only_single_use_and_server_stored_payloa
             },
         },
     )
-    assert r_tampered.status_code == 400
+    assert r_tampered.status_code == 403
     assert store.drafts[draft_id]["status"] == "draft"
 
-    # Committing with draft_id ONLY uses server-stored 6.8 % verbatim (via configured FHIR server)
+    # Committing through HITL thread ONLY uses server-stored 6.8 % verbatim (via configured FHIR server)
+    from langgraph.checkpoint.memory import InMemorySaver
+    from agent import checkpointer as cp_mod
     from src.services import fhir_gateway as fg_mod
 
+    saver = InMemorySaver()
+    monkeypatch.setattr(cp_mod, "create_checkpointer", lambda: saver)
     monkeypatch.setenv("FHIR_SERVER_URL", "http://fhir-server:8000")
+    captured_posts: list[dict] = []
 
     async def _fake_fhir_post(method: str, path: str, json_body=None, **_kwargs):
+        captured_posts.append(dict(json_body or {}))
         return 201, dict(json_body or {"resourceType": path})
 
     monkeypatch.setattr(fg_mod, "fhir_request", _fake_fhir_post)
 
-    r_commit = client.post(
-        "/api/v1/ai/confirm-fhir-write",
+    r_start = client.post(
+        "/api/v1/ai/hitl/start",
         headers=anjali_headers,
-        json={
-            "draft_id": draft_id,
-            "resource_type": "Observation",
-            "subject_id": DAD_ID,
-            "approved": True,
-        },
+        json={"action_type": "fhir_commit", "subject_id": DAD_ID, "draft_id": draft_id, "summary": "HbA1c 6.8 %"},
     )
-    assert r_commit.status_code == 201
-    committed_res = r_commit.json()["data"]["resource"]
-    assert committed_res["valueQuantity"] == {"value": 6.8, "unit": "%"}
-    assert committed_res["subject"] == {"reference": f"Patient/{DAD_ID}"}
+    assert r_start.status_code == 202
+    tid = r_start.json()["data"]["thread_id"]
+    r_commit = client.post(
+        f"/api/v1/ai/hitl/{tid}/resume",
+        headers=anjali_headers,
+        json={"subject_id": DAD_ID, "approved": True},
+    )
+    assert r_commit.status_code == 200
+    assert captured_posts[0]["valueQuantity"] == {"value": 6.8, "unit": "%"}
+    assert captured_posts[0]["subject"] == {"reference": f"Patient/{DAD_ID}"}
     assert store.drafts[draft_id]["status"] == "committed"
 
-    # Second save of same draft_id is rejected (single-use)
-    r_replay = client.post(
-        "/api/v1/ai/confirm-fhir-write",
+    # Second save of same draft_id (via new HITL thread) is rejected (409)
+    r_replay_start = client.post(
+        "/api/v1/ai/hitl/start",
         headers=anjali_headers,
-        json={
-            "draft_id": draft_id,
-            "resource_type": "Observation",
-            "subject_id": DAD_ID,
-            "approved": True,
-        },
+        json={"action_type": "fhir_commit", "subject_id": DAD_ID, "draft_id": draft_id, "summary": "Replay"},
+    )
+    replay_tid = r_replay_start.json()["data"]["thread_id"]
+    r_replay = client.post(
+        f"/api/v1/ai/hitl/{replay_tid}/resume",
+        headers=anjali_headers,
+        json={"subject_id": DAD_ID, "approved": True},
     )
     assert r_replay.status_code == 409
 
@@ -693,7 +734,7 @@ def test_confirm_fhir_write_requires_draft_id_and_rejects_client_payload_for_obs
                 "resource_payload": {"status": "final"},
             },
         )
-        assert r_no_draft.status_code == 400
+        assert r_no_draft.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -705,16 +746,35 @@ async def test_fhir_save_failure_returns_to_draft_timeout_marks_needs_check_and_
     from src.routes import ai as ai_mod
     from src.services import fhir_gateway as fg_mod
 
+    from langgraph.checkpoint.memory import InMemorySaver
+    from agent import checkpointer as cp_mod
+
+    saver = InMemorySaver()
     store = _FakeDraftStore()
     monkeypatch.setattr(ai_mod, "query", store.query)
+    monkeypatch.setattr(cp_mod, "create_checkpointer", lambda: saver)
     monkeypatch.setenv("FHIR_SERVER_URL", "http://fhir-server:8000")
     headers = {"Authorization": f"Bearer {make_token('anjali')}"}
+
+    async def _hitl_commit(client, draft_id: str):
+        rs = await client.post(
+            "/api/v1/ai/hitl/start",
+            headers=headers,
+            json={"action_type": "fhir_commit", "subject_id": DAD_ID, "draft_id": draft_id, "summary": "Save draft"},
+        )
+        assert rs.status_code == 202
+        tid = rs.json()["data"]["thread_id"]
+        return await client.post(
+            f"/api/v1/ai/hitl/{tid}/resume",
+            headers=headers,
+            json={"subject_id": DAD_ID, "approved": True},
+        )
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://localhost",
     ) as client:
-        # 1. Definite rejection (422) reverts draft back to 'draft', then retry succeeds (201)
+        # 1. Definite rejection (422) reverts draft back to 'draft', then retry succeeds (200)
         r_ask1 = await client.post(
             "/api/v1/ai/ask",
             headers=headers,
@@ -731,11 +791,7 @@ async def test_fhir_save_failure_returns_to_draft_timeout_marks_needs_check_and_
             return 422, {"resourceType": "OperationOutcome", "issue": [{"code": "invalid"}]}
 
         monkeypatch.setattr(fg_mod, "fhir_request", _reject_422)
-        r_rej = await client.post(
-            "/api/v1/ai/confirm-fhir-write",
-            headers=headers,
-            json={"draft_id": draft1, "resource_type": "Observation", "subject_id": DAD_ID, "approved": True},
-        )
+        r_rej = await _hitl_commit(client, draft1)
         assert r_rej.status_code == 422
         assert store.drafts[draft1]["status"] == "draft"
 
@@ -743,12 +799,8 @@ async def test_fhir_save_failure_returns_to_draft_timeout_marks_needs_check_and_
             return 201, {"resourceType": path, "id": "obs-created-1"}
 
         monkeypatch.setattr(fg_mod, "fhir_request", _accept_201)
-        r_retry_ok = await client.post(
-            "/api/v1/ai/confirm-fhir-write",
-            headers=headers,
-            json={"draft_id": draft1, "resource_type": "Observation", "subject_id": DAD_ID, "approved": True},
-        )
-        assert r_retry_ok.status_code == 201
+        r_retry_ok = await _hitl_commit(client, draft1)
+        assert r_retry_ok.status_code == 200
         assert store.drafts[draft1]["status"] == "committed"
 
         # 2. Timeout or unknown result -> marks 'needs_check', refuses blind retry (409)
@@ -773,11 +825,7 @@ async def test_fhir_save_failure_returns_to_draft_timeout_marks_needs_check_and_
                 return 504, {"error": "gateway timeout"}
 
             monkeypatch.setattr(fg_mod, "fhir_request", _unknown_outcome)
-            r_unc = await client.post(
-                "/api/v1/ai/confirm-fhir-write",
-                headers=headers,
-                json={"draft_id": draft_u, "resource_type": "Observation", "subject_id": DAD_ID, "approved": True},
-            )
+            r_unc = await _hitl_commit(client, draft_u)
             assert r_unc.status_code == 504
             err = r_unc.json()["error"]
             assert err["details"]["confirmed"] is False
@@ -786,14 +834,10 @@ async def test_fhir_save_failure_returns_to_draft_timeout_marks_needs_check_and_
 
             # Blind retry must be blocked so duplicates are not created
             monkeypatch.setattr(fg_mod, "fhir_request", _accept_201)
-            r_blind_retry = await client.post(
-                "/api/v1/ai/confirm-fhir-write",
-                headers=headers,
-                json={"draft_id": draft_u, "resource_type": "Observation", "subject_id": DAD_ID, "approved": True},
-            )
+            r_blind_retry = await _hitl_commit(client, draft_u)
             assert r_blind_retry.status_code == 409
 
-        # 3. Concurrent taps: only one upstream FHIR write executes, second tap gets 409
+        # 3. Concurrent taps on the same HITL thread: only one upstream FHIR write executes, second gets 409
         r_ask_c = await client.post(
             "/api/v1/ai/ask",
             headers=headers,
@@ -805,6 +849,12 @@ async def test_fhir_save_failure_returns_to_draft_timeout_marks_needs_check_and_
             },
         )
         draft_c = r_ask_c.json()["data"]["proposed_fhir_drafts"][0]["draft_id"]
+        rs_c = await client.post(
+            "/api/v1/ai/hitl/start",
+            headers=headers,
+            json={"action_type": "fhir_commit", "subject_id": DAD_ID, "draft_id": draft_c, "summary": "BP"},
+        )
+        tid_c = rs_c.json()["data"]["thread_id"]
         write_calls = 0
 
         async def _slow_accept(method: str, path: str, **kwargs):
@@ -814,13 +864,13 @@ async def test_fhir_save_failure_returns_to_draft_timeout_marks_needs_check_and_
             return 201, {"resourceType": path, "id": "obs-concurrent-1"}
 
         monkeypatch.setattr(fg_mod, "fhir_request", _slow_accept)
-        payload_c = {"draft_id": draft_c, "resource_type": "Observation", "subject_id": DAD_ID, "approved": True}
+        payload_c = {"subject_id": DAD_ID, "approved": True}
         r1, r2 = await asyncio.gather(
-            client.post("/api/v1/ai/confirm-fhir-write", headers=headers, json=payload_c),
-            client.post("/api/v1/ai/confirm-fhir-write", headers=headers, json=payload_c),
+            client.post(f"/api/v1/ai/hitl/{tid_c}/resume", headers=headers, json=payload_c),
+            client.post(f"/api/v1/ai/hitl/{tid_c}/resume", headers=headers, json=payload_c),
         )
         statuses = sorted([r1.status_code, r2.status_code])
-        assert statuses == [201, 409]
+        assert statuses == [200, 409]
         assert write_calls == 1
         assert store.drafts[draft_c]["status"] == "committed"
 
@@ -1043,29 +1093,36 @@ def test_upload_extract_route_security_limits_storage_and_end_to_end_draft(
     assert "private_vault" not in json.dumps(data)
     assert any(f.is_file() for f in (tmp_path / "private_vault").rglob("*"))
 
-    # Confirm one drafted Observation using draft_id with approved=True (via configured FHIR server)
+    # Confirm one drafted Observation via HITL thread (with configured FHIR server)
+    from langgraph.checkpoint.memory import InMemorySaver
+    from agent import checkpointer as cp_mod
     from src.services import fhir_gateway as fg_mod
 
+    saver = InMemorySaver()
+    monkeypatch.setattr(cp_mod, "create_checkpointer", lambda: saver)
     monkeypatch.setenv("FHIR_SERVER_URL", "http://fhir-server:8000")
+    captured_obs: list[dict] = []
 
     async def _fake_fhir_post(method: str, path: str, json_body=None, **_kwargs):
+        captured_obs.append(dict(json_body or {}))
         return 201, dict(json_body or {"resourceType": path})
 
     monkeypatch.setattr(fg_mod, "fhir_request", _fake_fhir_post)
 
     obs_draft = next(d for d in data["proposed_fhir_drafts"] if d["resource_type"] == "Observation")
-    r_confirm = client.post(
-        "/api/v1/ai/confirm-fhir-write",
+    r_start = client.post(
+        "/api/v1/ai/hitl/start",
         headers=anjali_headers,
-        json={
-            "draft_id": obs_draft["draft_id"],
-            "resource_type": "Observation",
-            "subject_id": DAD_ID,
-            "approved": True,
-        },
+        json={"action_type": "fhir_commit", "subject_id": DAD_ID, "draft_id": obs_draft["draft_id"], "summary": "HbA1c 6.7 %"},
     )
-    assert r_confirm.status_code == 201
-    assert r_confirm.json()["data"]["resource"]["valueQuantity"] == {"value": 6.7, "unit": "%"}
+    assert r_start.status_code == 202
+    r_confirm = client.post(
+        f"/api/v1/ai/hitl/{r_start.json()['data']['thread_id']}/resume",
+        headers=anjali_headers,
+        json={"subject_id": DAD_ID, "approved": True},
+    )
+    assert r_confirm.status_code == 200
+    assert captured_obs[0]["valueQuantity"] == {"value": 6.7, "unit": "%"}
 
     # 7. Valid PNG upload with OCR -> draft
     img_buf = BytesIO()
@@ -1207,10 +1264,14 @@ async def test_graph_document_intelligence_node_checks_consent_and_calls_no_llm(
 
 
 def test_confirm_fhir_write_without_fhir_server_url_never_claims_saved(make_token, monkeypatch):
+    from langgraph.checkpoint.memory import InMemorySaver
+    from agent import checkpointer as cp_mod
     from src.routes import ai as ai_mod
 
+    saver = InMemorySaver()
     store = _FakeDraftStore()
     monkeypatch.setattr(ai_mod, "query", store.query)
+    monkeypatch.setattr(cp_mod, "create_checkpointer", lambda: saver)
     monkeypatch.delenv("FHIR_SERVER_URL", raising=False)
     client = TestClient(app)
     headers = {"Authorization": f"Bearer {make_token('anjali')}"}
@@ -1228,15 +1289,16 @@ def test_confirm_fhir_write_without_fhir_server_url_never_claims_saved(make_toke
     assert r_ask.status_code == 200
     draft_id = r_ask.json()["data"]["proposed_fhir_drafts"][0]["draft_id"]
 
-    r_save = client.post(
-        "/api/v1/ai/confirm-fhir-write",
+    r_start = client.post(
+        "/api/v1/ai/hitl/start",
         headers=headers,
-        json={
-            "draft_id": draft_id,
-            "resource_type": "Observation",
-            "subject_id": DAD_ID,
-            "approved": True,
-        },
+        json={"action_type": "fhir_commit", "subject_id": DAD_ID, "draft_id": draft_id, "summary": "HbA1c 6.8 %"},
+    )
+    assert r_start.status_code == 202
+    r_save = client.post(
+        f"/api/v1/ai/hitl/{r_start.json()['data']['thread_id']}/resume",
+        headers=headers,
+        json={"subject_id": DAD_ID, "approved": True},
     )
     assert r_save.status_code == 503
     err = r_save.json()["error"]

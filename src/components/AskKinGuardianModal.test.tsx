@@ -1,22 +1,32 @@
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AskKinGuardianModal } from './AskKinGuardianModal';
 import { AppContext } from '../store/AppContext';
 import { useAuth } from '../hooks/useAuth';
 import { apiClient } from '../services/api-client/client';
 
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() }
+}));
 jest.mock('../hooks/useAuth');
 jest.mock('../services/api-client/client', () => ({
   apiClient: {
     ai: {
       ask: jest.fn(),
       extractDocument: jest.fn(),
-      confirmFhirWrite: jest.fn()
+      confirmFhirWrite: jest.fn(),
+      hitlStart: jest.fn(),
+      hitlGet: jest.fn(),
+      hitlResume: jest.fn()
     },
     documents: {
       extractCandidates: jest.fn()
     }
   }
 }));
+
+const THREAD_UUID = '99999999-9999-4999-8999-999999999991';
 
 const DAD_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const DRAFT_UUID = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
@@ -127,8 +137,15 @@ test('coordinator uploads file, sees exact drafted values, saves once with draft
   });
   (apiClient.ai.extractDocument as jest.Mock).mockResolvedValue(SAMPLE_EXTRACT_RESPONSE);
 
+  (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
+  (AsyncStorage.setItem as jest.Mock).mockResolvedValue(undefined);
+  (apiClient.ai.hitlStart as jest.Mock).mockResolvedValue({
+    success: true,
+    data: { thread_id: THREAD_UUID, status: 'pending' }
+  });
+
   let resolveConfirm!: (v: any) => void;
-  (apiClient.ai.confirmFhirWrite as jest.Mock).mockReturnValue(
+  (apiClient.ai.hitlResume as jest.Mock).mockReturnValue(
     new Promise((res) => {
       resolveConfirm = res;
     })
@@ -159,18 +176,30 @@ test('coordinator uploads file, sees exact drafted values, saves once with draft
     fireEvent.press(saveBtn); // double tap ignored
   });
 
-  expect(apiClient.ai.confirmFhirWrite).toHaveBeenCalledTimes(1);
-  expect(apiClient.ai.confirmFhirWrite).toHaveBeenCalledWith({
-    draft_id: DRAFT_UUID,
-    resource_type: 'Observation',
+  await waitFor(() => {
+    expect(apiClient.ai.hitlStart).toHaveBeenCalledTimes(1);
+    expect(apiClient.ai.hitlResume).toHaveBeenCalledTimes(1);
+  });
+  expect(apiClient.ai.confirmFhirWrite).not.toHaveBeenCalled();
+  expect(apiClient.ai.hitlResume).toHaveBeenCalledWith(THREAD_UUID, {
     subject_id: DAD_UUID,
     approved: true
   });
+  expect(AsyncStorage.setItem).toHaveBeenCalledWith(
+    `@kinguardian_hitl_${DAD_UUID}_${DRAFT_UUID}`,
+    THREAD_UUID
+  );
 
   await act(async () => {
     resolveConfirm({
       success: true,
-      data: { committed: true, confirmed: true, upstream_fhir_committed: true, draft_id: DRAFT_UUID }
+      data: {
+        thread_id: THREAD_UUID,
+        status: 'committed',
+        committed: true,
+        confirmed: true,
+        upstream_fhir_committed: true
+      }
     });
   });
   await waitFor(() => {
@@ -211,8 +240,13 @@ test('shows unconfirmed timeout honestly without allowing blind retry, and block
     isDemoSession: false,
     user: { id: 'u-1', name: 'Anjali', role: 'coordinator' }
   });
+  (AsyncStorage.getItem as jest.Mock).mockResolvedValue(THREAD_UUID);
   (apiClient.ai.extractDocument as jest.Mock).mockResolvedValue(SAMPLE_EXTRACT_RESPONSE);
-  (apiClient.ai.confirmFhirWrite as jest.Mock).mockRejectedValue({
+  (apiClient.ai.hitlGet as jest.Mock).mockResolvedValue({
+    success: true,
+    data: { thread_id: THREAD_UUID, status: 'pending' }
+  });
+  (apiClient.ai.hitlResume as jest.Mock).mockRejectedValue({
     statusCode: 504,
     code: 'FHIR_WRITE_UNCONFIRMED',
     message: 'Save could not be confirmed; marked for checking.'
@@ -236,6 +270,8 @@ test('shows unconfirmed timeout honestly without allowing blind retry, and block
   await waitFor(() => {
     expect(coordScreen.getByText(/Unconfirmed.*marked for checking/i)).toBeTruthy();
   });
-  // Clicking again does NOT trigger a blind retry
-  expect(apiClient.ai.confirmFhirWrite).toHaveBeenCalledTimes(1);
+  // Reused persisted thread_id (no duplicate start) and did NOT trigger blind retry
+  expect(apiClient.ai.hitlStart).not.toHaveBeenCalled();
+  expect(apiClient.ai.hitlResume).toHaveBeenCalledTimes(1);
+  expect(apiClient.ai.confirmFhirWrite).not.toHaveBeenCalled();
 });

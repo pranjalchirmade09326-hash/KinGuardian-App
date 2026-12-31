@@ -99,8 +99,14 @@ def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatc
 
     draft_id = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1"
     draft_status = {"value": "draft"}
+    hitl_threads: dict[str, dict] = {}
 
+    from langgraph.checkpoint.memory import InMemorySaver
+    from agent import checkpointer as cp_mod
+
+    saver = InMemorySaver()
     monkeypatch.setenv("FHIR_SERVER_URL", "http://fhir-server:8000")
+    monkeypatch.setattr(cp_mod, "create_checkpointer", lambda: saver)
 
     async def _fake_fhir_request(method: str, path: str, **_kwargs):
         return 201, {"resourceType": path, "id": "obs-bp-1"}
@@ -108,7 +114,8 @@ def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatc
     monkeypatch.setattr(fg_mod, "fhir_request", _fake_fhir_request)
 
     async def _fake_query(sql: str, _params=None):
-        low = sql.lower()
+        low = " ".join(sql.lower().split())
+        params = list(_params or [])
         if "from care_subjects" in low:
             return QueryResult(
                 rows=[{"id": dad_id, "family_id": fam_id, "name": "Ramesh Sharma", "relationship": "Father", "phone": "919270756299", "fhir_patient_id": f"Patient/{dad_id}"}],
@@ -119,6 +126,31 @@ def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatc
                 rows=[{"id": "c-1", "subject_id": dad_id, "grantee_user_id": anjali_id, "scope": "full_care", "status": "active", "revoked_at": None, "expires_at": None}],
                 row_count=1,
             )
+        if "insert into ai_hitl_threads" in low:
+            tid, uid, sid, fid, atype, did, summary = params[:7]
+            hitl_threads[str(tid)] = {
+                "thread_id": str(tid), "user_id": str(uid), "subject_id": str(sid),
+                "family_id": str(fid), "action_type": str(atype), "draft_id": str(did),
+                "summary": str(summary), "status": "pending", "result_json": None,
+            }
+            return QueryResult(rows=[{"thread_id": str(tid)}], row_count=1)
+        if "from ai_hitl_threads" in low and low.startswith("select"):
+            tid = str(params[0])
+            row = hitl_threads.get(tid)
+            return QueryResult(rows=[dict(row)] if row else [], row_count=1 if row else 0)
+        if "update ai_hitl_threads" in low:
+            if "set status = 'resuming'" in low:
+                tid = str(params[0])
+                row = hitl_threads.get(tid)
+                if row and row["status"] == "pending":
+                    row["status"] = "resuming"
+                    return QueryResult(rows=[{"thread_id": tid}], row_count=1)
+                return QueryResult(rows=[], row_count=0)
+            if "set status = %s" in low:
+                row = hitl_threads.get(str(params[2]))
+                if row:
+                    row["status"] = str(params[0])
+                return QueryResult(rows=[{"thread_id": str(params[2])}], row_count=1)
         if "from ai_fhir_drafts" in low and low.strip().startswith("select"):
             return QueryResult(
                 rows=[{
@@ -146,22 +178,27 @@ def test_confirm_fhir_write_requires_approval_and_commits(make_token, monkeypatc
     monkeypatch.setattr(ai_mod, "query", _fake_query)
     headers = {"Authorization": f"Bearer {make_token('anjali')}"}
     client = TestClient(app)
+
+    # Direct bypass refused (403)
     r_denied = client.post(
         "/api/v1/ai/confirm-fhir-write",
         headers=headers,
-        json={"draft_id": draft_id, "resource_type": "Observation", "subject_id": dad_id, "approved": False},
+        json={"draft_id": draft_id, "resource_type": "Observation", "subject_id": dad_id, "approved": True},
     )
     assert r_denied.status_code == 403
 
-    r_ok = client.post(
-        "/api/v1/ai/confirm-fhir-write",
+    # Approved HITL thread commits cleanly
+    r_start = client.post(
+        "/api/v1/ai/hitl/start",
         headers=headers,
-        json={
-            "draft_id": draft_id,
-            "resource_type": "Observation",
-            "subject_id": dad_id,
-            "approved": True,
-        },
+        json={"action_type": "fhir_commit", "subject_id": dad_id, "draft_id": draft_id, "summary": "BP 120/80 mmHg"},
     )
-    assert r_ok.status_code == 201
+    assert r_start.status_code == 202
+    tid = r_start.json()["data"]["thread_id"]
+    r_ok = client.post(
+        f"/api/v1/ai/hitl/{tid}/resume",
+        headers=headers,
+        json={"subject_id": dad_id, "approved": True},
+    )
+    assert r_ok.status_code == 200
     assert r_ok.json()["data"]["committed"] is True

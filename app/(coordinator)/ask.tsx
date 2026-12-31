@@ -11,7 +11,7 @@ import { apiClient } from '../../src/services/api-client/client';
 import { useAuth } from '../../src/hooks/useAuth';
 import { A2UIMessage, A2UISurfaceRenderer, DraftActionStatus } from '../../src/components/A2UISurfaceRenderer';
 import {
-  classifyFhirSaveError,
+  approveDraftViaHitl,
   pickClinicalDocument,
   SUBJECT_UUID_REGEX,
   UploadableDocument
@@ -374,28 +374,13 @@ export default function CoordinatorAskRoute() {
     }));
 
     try {
-      const res = await apiClient.ai.confirmFhirWrite({
-        draft_id: draftId,
-        resource_type: resourceType,
-        subject_id: subjectId,
-        approved: true
+      const nextState = await approveDraftViaHitl({
+        draftId,
+        resourceType,
+        subjectId,
+        summary: String(actionCtx?.summary || `Save ${resourceType} draft`)
       });
-      const confirmedUpstream = Boolean(res?.data?.upstream_fhir_committed);
-      setDraftStates((prev) => ({
-        ...prev,
-        [draftId]: confirmedUpstream
-          ? { state: 'committed', message: 'Saved to Health Record.' }
-          : {
-              state: 'rejected',
-              message:
-                'Draft was not confirmed as saved to the health record server. Check status before retrying.'
-            }
-      }));
-    } catch (err: any) {
-      setDraftStates((prev) => ({
-        ...prev,
-        [draftId]: classifyFhirSaveError(err)
-      }));
+      setDraftStates((prev) => ({ ...prev, [draftId]: nextState }));
     } finally {
       savingDraftIdsRef.current.delete(draftId);
     }

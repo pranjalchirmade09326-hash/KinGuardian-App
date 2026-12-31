@@ -244,6 +244,33 @@ class _FakeMcpDb:
                     row["status"] = "committed"
                     return QueryResult(rows=[{"id": did}], row_count=1)
             return QueryResult(rows=[], row_count=0)
+        if "insert into ai_hitl_threads" in sql:
+            if not hasattr(self, "hitl_threads"):
+                self.hitl_threads = {}
+            tid, uid, sid, fid, atype, did, summary = params[:7]
+            self.hitl_threads[str(tid)] = {
+                "thread_id": str(tid), "user_id": str(uid), "subject_id": str(sid),
+                "family_id": str(fid), "action_type": str(atype), "draft_id": str(did),
+                "summary": str(summary), "status": "pending", "result_json": None,
+            }
+            return QueryResult(rows=[{"thread_id": str(tid)}], row_count=1)
+        if "from ai_hitl_threads" in sql and sql.startswith("select"):
+            tid = str(params[0])
+            row = getattr(self, "hitl_threads", {}).get(tid)
+            return QueryResult(rows=[dict(row)] if row else [], row_count=1 if row else 0)
+        if "update ai_hitl_threads" in sql:
+            if "set status = 'resuming'" in sql:
+                tid = str(params[0])
+                row = getattr(self, "hitl_threads", {}).get(tid)
+                if row and row["status"] == "pending":
+                    row["status"] = "resuming"
+                    return QueryResult(rows=[{"thread_id": tid}], row_count=1)
+                return QueryResult(rows=[], row_count=0)
+            if "set status = %s" in sql:
+                row = getattr(self, "hitl_threads", {}).get(str(params[2]))
+                if row:
+                    row["status"] = str(params[0])
+                return QueryResult(rows=[{"thread_id": str(params[2])}], row_count=1)
         return QueryResult(rows=[], row_count=0)
 
 
@@ -826,7 +853,12 @@ async def test_fhir_route_callers_pass_least_privilege_org_and_mapped_patient_an
     from src.app import app as main_app
     from src.routes import fhir as fhir_mod
 
+    from langgraph.checkpoint.memory import InMemorySaver
+    from agent import checkpointer as cp_mod
+
+    saver = InMemorySaver()
     monkeypatch.setenv("FHIR_SERVER_URL", "http://fhir-server:8000")
+    monkeypatch.setattr(cp_mod, "create_checkpointer", lambda: saver)
     captured: list[dict[str, Any]] = []
 
     async def _fake_fhir_request(method: str, path: str, **kwargs):
@@ -1205,7 +1237,12 @@ async def test_ai_confirm_fhir_write_enforces_least_privilege_org_and_blocks_pat
     from src.app import app as main_app
     from src.services import fhir_gateway as fg_mod
 
+    from langgraph.checkpoint.memory import InMemorySaver
+    from agent import checkpointer as cp_mod
+
+    saver = InMemorySaver()
     monkeypatch.setenv("FHIR_SERVER_URL", "http://fhir-server:8000")
+    monkeypatch.setattr(cp_mod, "create_checkpointer", lambda: saver)
     captured: list[dict[str, Any]] = []
 
     async def _fake_fhir_request(method: str, path: str, **kwargs):
@@ -1263,7 +1300,7 @@ async def test_ai_confirm_fhir_write_enforces_least_privilege_org_and_blocks_pat
         )
         assert r_nofhir.status_code == 403
 
-        # Missing draft_id for MedicationStatement is rejected (400)
+        # Missing draft_id / direct bypass for MedicationStatement is rejected (403)
         r_nodraft = await client.post(
             "/api/v1/ai/confirm-fhir-write",
             headers=headers,
@@ -1274,20 +1311,27 @@ async def test_ai_confirm_fhir_write_enforces_least_privilege_org_and_blocks_pat
                 "resource_payload": {"status": "active"},
             },
         )
-        assert r_nodraft.status_code == 400
+        assert r_nodraft.status_code == 403
 
-        # Stored MedicationStatement draft strips any spoofed patient & resourceType keys
-        r_ok = await client.post(
-            "/api/v1/ai/confirm-fhir-write",
+        # Stored MedicationStatement draft via HITL thread strips spoofed patient & resourceType keys
+        r_start = await client.post(
+            "/api/v1/ai/hitl/start",
             headers=headers,
             json={
-                "draft_id": draft_ok,
-                "resource_type": "MedicationStatement",
+                "action_type": "fhir_commit",
                 "subject_id": SUBJ_1_ID,
-                "approved": True,
+                "draft_id": draft_ok,
+                "summary": "MedicationStatement: Metformin 500 mg",
             },
         )
-        assert r_ok.status_code == 201
+        assert r_start.status_code == 202
+        tid = r_start.json()["data"]["thread_id"]
+        r_ok = await client.post(
+            f"/api/v1/ai/hitl/{tid}/resume",
+            headers=headers,
+            json={"subject_id": SUBJ_1_ID, "approved": True},
+        )
+        assert r_ok.status_code == 200
 
     assert len(captured) == 1
     assert captured[0]["permissions"] == ["medication_statement:create"]

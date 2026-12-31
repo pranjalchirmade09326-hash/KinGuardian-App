@@ -1206,7 +1206,41 @@ async def confirm_fhir_write(
     payload: ConfirmFhirWriteRequest,
     session: dict[str, Any] = Depends(require_authenticated_session),
 ) -> dict:
-    """Commit a staged FHIR R4 resource only after explicit coordinator HITL confirmation."""
+    """Reject direct draft/clinical writes that bypass the LangGraph HITL approval thread."""
+    # Validate subject/consent/role first so auth/consent tests keep exact status codes
+    access = await _authorize_requested_subject(
+        session,
+        payload.subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+    if str(session.get("role") or "").lower() != "coordinator":
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "COORDINATOR_REQUIRED",
+            "Only a family coordinator can approve and commit FHIR records.",
+        )
+    if "view_documents" not in set(access.get("authorized_scopes") or []):
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CONSENT_SCOPE_DENIED",
+            "Access denied: view_documents consent scope is required before committing FHIR records.",
+        )
+    if payload.draft_id or payload.resource_type in {"Observation", "MedicationStatement"}:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "HITL_APPROVAL_REQUIRED",
+            "Observation, MedicationStatement, and draft commits must go through /api/v1/ai/hitl/start and /api/v1/ai/hitl/{thread_id}/resume.",
+        )
+    return await _execute_confirmed_fhir_write(payload, session)
+
+
+async def _execute_confirmed_fhir_write(
+    payload: ConfirmFhirWriteRequest,
+    session: dict[str, Any],
+) -> dict:
+    """Internal helper executing a coordinator-approved FHIR write (invoked via HITL resume)."""
     from src.services.fhir_gateway import fhir_request, is_fhir_server_configured
 
     access = await _authorize_requested_subject(
@@ -1732,3 +1766,387 @@ async def speech_to_text(
         raise AppError(
             status.HTTP_502_BAD_GATEWAY, "STT_ERROR", "Speech recognition service unavailable."
         ) from exc
+
+
+# ---------------------------------------------------------------------------
+# Task D: LangGraph interrupt()/resume HITL approval endpoints
+# ---------------------------------------------------------------------------
+class HitlStartRequest(BaseModel):
+    action_type: str = Field(..., min_length=1, max_length=64)
+    subject_id: str = Field(..., min_length=1, max_length=128)
+    draft_id: Optional[str] = Field(default=None, max_length=128)
+    summary: str = Field(..., min_length=1, max_length=500)
+    query: Optional[str] = Field(default=None, max_length=2000)
+
+
+class HitlResumeRequest(BaseModel):
+    subject_id: str = Field(..., min_length=1, max_length=128)
+    approved: bool = False
+    query: Optional[str] = Field(default=None, max_length=2000)
+
+
+@ai_router.post("/hitl/start", status_code=status.HTTP_202_ACCEPTED)
+async def hitl_start(
+    payload: HitlStartRequest,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
+    """Start a persisted LangGraph interrupt() approval thread bound to (user, subject, family)."""
+    from agent.checkpointer import open_checkpointer
+    from agent.hitl_graph import build_hitl_graph
+
+    if payload.query:
+        emergency = check_emergency_red_flag(payload.query, region="IN")
+        if emergency:
+            return {
+                "success": True,
+                "data": {
+                    "thread_id": None,
+                    "status": "emergency_escalate",
+                    "safety_status": "emergency_escalate",
+                    "emergency_number": emergency["emergency_number"],
+                    "message": emergency["message"],
+                },
+            }
+
+    if payload.action_type not in {"fhir_commit", "doctor_summary_share"}:
+        raise AppError(
+            status.HTTP_400_BAD_REQUEST,
+            "INVALID_HITL_ACTION",
+            "action_type must be 'fhir_commit' or 'doctor_summary_share'.",
+        )
+
+    access = await _authorize_requested_subject(
+        session,
+        payload.subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+    scopes = set(access.get("authorized_scopes") or [])
+    if "view_documents" not in scopes:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CONSENT_SCOPE_DENIED",
+            "Access denied: view_documents consent scope is required.",
+        )
+
+    actor_id = str(session.get("sub") or "")
+    authorized_subject_id = access["subject_id"]
+    family_id = access["family_id"]
+
+    draft_uuid: str | None = None
+    if payload.action_type == "fhir_commit":
+        if not payload.draft_id:
+            raise AppError(
+                status.HTTP_400_BAD_REQUEST,
+                "DRAFT_ID_REQUIRED",
+                "draft_id is required for fhir_commit HITL threads.",
+            )
+        try:
+            draft_uuid = str(uuid.UUID(payload.draft_id))
+        except ValueError as exc:
+            raise AppError(
+                status.HTTP_400_BAD_REQUEST,
+                "INVALID_DRAFT_ID",
+                "draft_id must be a valid UUID.",
+            ) from exc
+
+    thread_id = str(uuid.uuid4())
+    # Never place bearer_token, raw document_text, or file bytes into graph state / checkpoints
+    with open_checkpointer() as saver:
+        graph = build_hitl_graph(checkpointer=saver)
+        out = graph.invoke(
+            {
+                "query": "",
+                "region": "IN",
+                "action_type": payload.action_type,
+                "user_id": actor_id,
+                "subject_id": authorized_subject_id,
+                "family_id": family_id,
+                "draft_id": draft_uuid,
+                "summary": payload.summary[:500],
+                "approved": False,
+                "executed": False,
+            },
+            config={"configurable": {"thread_id": thread_id}},
+        )
+
+    await query(
+        "INSERT INTO ai_hitl_threads (thread_id, user_id, subject_id, family_id, action_type, draft_id, summary, status) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending');",
+        [thread_id, actor_id, authorized_subject_id, family_id, payload.action_type, draft_uuid, payload.summary[:500]],
+    )
+    interrupt_payload = None
+    if isinstance(out, dict) and out.get("__interrupt__"):
+        first = out["__interrupt__"][0]
+        interrupt_payload = getattr(first, "value", first)
+
+    return {
+        "success": True,
+        "data": {
+            "thread_id": thread_id,
+            "status": "pending",
+            "action_type": payload.action_type,
+            "draft_id": draft_uuid,
+            "interrupt": interrupt_payload,
+        },
+    }
+
+
+async def _reconcile_stale_resuming_thread(
+    thread_row: dict[str, Any],
+    *,
+    actor_id: str,
+    subject_id: str,
+) -> dict[str, Any]:
+    """Safely reconcile threads stuck in 'resuming' after a crash without risking duplicate writes."""
+    if str(thread_row.get("status") or "") != "resuming":
+        return dict(thread_row)
+
+    stale_seconds = max(5, int(os.getenv("HITL_RESUMING_STALE_SECONDS", "120")))
+    updated_raw = thread_row.get("updated_at")
+    if updated_raw is None:
+        return dict(thread_row)
+    updated_dt = updated_raw if isinstance(updated_raw, datetime) else datetime.fromisoformat(str(updated_raw))
+    if updated_dt.tzinfo is None:
+        updated_dt = updated_dt.replace(tzinfo=timezone.utc)
+    if (datetime.now(timezone.utc) - updated_dt).total_seconds() < stale_seconds:
+        return dict(thread_row)
+
+    tid = str(thread_row["thread_id"])
+    action_type = str(thread_row.get("action_type") or "")
+    out = dict(thread_row)
+
+    if action_type == "doctor_summary_share":
+        msg = (
+            "Approved, but no real external doctor summary sharing service is configured. "
+            "Nothing was sent externally."
+        )
+        result_obj = {"status": "share_unavailable", "external_delivery_performed": False, "message": msg}
+        await query(
+            "UPDATE ai_hitl_threads SET status = %s, result_json = %s, updated_at = NOW() WHERE thread_id = %s;",
+            ["share_unavailable", json.dumps(result_obj), tid],
+        )
+        out["status"] = "share_unavailable"
+        out["result_json"] = result_obj
+        return out
+
+    draft_id = str(thread_row.get("draft_id") or "")
+    draft_status = ""
+    if draft_id:
+        d_res = await query(
+            "SELECT status FROM ai_fhir_drafts WHERE id = %s AND user_id = %s AND subject_id = %s LIMIT 1;",
+            [draft_id, actor_id, subject_id],
+        )
+        if d_res.rows:
+            draft_status = str(d_res.rows[0].get("status") or "")
+
+    if draft_status == "draft":
+        new_status = "pending"
+        result_obj = {"status": "pending", "reconciled": True, "message": "Previous attempt did not start saving; safe to retry."}
+    elif draft_status == "committed":
+        new_status = "committed"
+        result_obj = {"status": "committed", "reconciled": True, "message": "Previously committed to health record."}
+    else:
+        if draft_id and draft_status == "saving":
+            await query(
+                "UPDATE ai_fhir_drafts SET status = 'needs_check' "
+                "WHERE id = %s AND user_id = %s AND subject_id = %s AND status = 'saving' RETURNING id;",
+                [draft_id, actor_id, subject_id],
+            )
+        new_status = "needs_check"
+        result_obj = {
+            "status": "needs_check",
+            "reconciled": True,
+            "needs_check": True,
+            "confirmed": False,
+            "message": "Previous save was interrupted and cannot be confirmed. Check the health record before retrying to avoid duplicates.",
+        }
+
+    await query(
+        "UPDATE ai_hitl_threads SET status = %s, result_json = %s, updated_at = NOW() WHERE thread_id = %s;",
+        [new_status, json.dumps(result_obj), tid],
+    )
+    out["status"] = new_status
+    out["result_json"] = result_obj
+    return out
+
+
+@ai_router.get("/hitl/{thread_id}")
+async def hitl_get(
+    thread_id: str,
+    subject_id: str,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
+    """Read a HITL thread strictly bound to the authenticated (user, subject, family)."""
+    access = await _authorize_requested_subject(
+        session,
+        subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+    try:
+        tid = str(uuid.UUID(thread_id))
+    except ValueError as exc:
+        raise AppError(status.HTTP_400_BAD_REQUEST, "INVALID_THREAD_ID", "thread_id must be a valid UUID.") from exc
+
+    actor_id = str(session.get("sub") or "")
+    res = await query(
+        "SELECT thread_id, action_type, draft_id, summary, status, result_json, updated_at "
+        "FROM ai_hitl_threads WHERE thread_id = %s AND user_id = %s AND subject_id = %s AND family_id = %s LIMIT 1;",
+        [tid, actor_id, access["subject_id"], access["family_id"]],
+    )
+    if not res.rows:
+        raise AppError(status.HTTP_404_NOT_FOUND, "THREAD_NOT_FOUND", "Approval thread not found.")
+    row = await _reconcile_stale_resuming_thread(
+        dict(res.rows[0]),
+        actor_id=actor_id,
+        subject_id=access["subject_id"],
+    )
+    return {"success": True, "data": row}
+
+
+@ai_router.post("/hitl/{thread_id}/resume")
+async def hitl_resume(
+    thread_id: str,
+    payload: HitlResumeRequest,
+    session: dict[str, Any] = Depends(require_authenticated_session),
+) -> dict:
+    """Resume a paused HITL thread after re-checking emergency, login, role, consent, and single-use lock."""
+    from langgraph.types import Command
+    from agent.checkpointer import open_checkpointer
+    from agent.hitl_graph import build_hitl_graph
+
+    if payload.query:
+        emergency = check_emergency_red_flag(payload.query, region="IN")
+        if emergency:
+            return {
+                "success": True,
+                "data": {
+                    "thread_id": thread_id,
+                    "status": "emergency_escalate",
+                    "safety_status": "emergency_escalate",
+                    "emergency_number": emergency["emergency_number"],
+                    "message": emergency["message"],
+                },
+            }
+
+    try:
+        tid = str(uuid.UUID(thread_id))
+    except ValueError as exc:
+        raise AppError(status.HTTP_400_BAD_REQUEST, "INVALID_THREAD_ID", "thread_id must be a valid UUID.") from exc
+
+    access = await _authorize_requested_subject(
+        session,
+        payload.subject_id,
+        field_name="subject_id",
+        allow_limited_on_missing_consent=False,
+        required_scope="clinical",
+    )
+    actor_id = str(session.get("sub") or "")
+    authorized_subject_id = access["subject_id"]
+    family_id = access["family_id"]
+
+    res = await query(
+        "SELECT thread_id, action_type, draft_id, summary, status, updated_at "
+        "FROM ai_hitl_threads WHERE thread_id = %s AND user_id = %s AND subject_id = %s AND family_id = %s LIMIT 1;",
+        [tid, actor_id, authorized_subject_id, family_id],
+    )
+    if not res.rows:
+        raise AppError(status.HTTP_404_NOT_FOUND, "THREAD_NOT_FOUND", "Approval thread not found.")
+
+    role = str(session.get("role") or "").strip().lower()
+    if role != "coordinator":
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "COORDINATOR_REQUIRED",
+            "Only a family coordinator can approve or reject HITL requests.",
+        )
+
+    scopes = set(access.get("authorized_scopes") or [])
+    if "view_documents" not in scopes:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CONSENT_SCOPE_DENIED",
+            "Access denied: active view_documents consent scope is required.",
+        )
+
+    thread_row = await _reconcile_stale_resuming_thread(
+        dict(res.rows[0]),
+        actor_id=actor_id,
+        subject_id=authorized_subject_id,
+    )
+    if str(thread_row.get("status") or "") != "pending":
+        raise AppError(
+            status.HTTP_409_CONFLICT,
+            "THREAD_ALREADY_PROCESSED",
+            "This approval thread is already being processed or has already been finalized.",
+        )
+
+    # Atomic claim ensures concurrent/double resumes never run side effects twice
+    claim = await query(
+        "UPDATE ai_hitl_threads SET status = 'resuming', updated_at = NOW() "
+        "WHERE thread_id = %s AND user_id = %s AND subject_id = %s AND family_id = %s AND status = 'pending' "
+        "RETURNING thread_id;",
+        [tid, actor_id, authorized_subject_id, family_id],
+    )
+    if not claim.rows:
+        raise AppError(
+            status.HTTP_409_CONFLICT,
+            "THREAD_ALREADY_PROCESSED",
+            "This approval thread is already being processed or has already been finalized.",
+        )
+
+    with open_checkpointer() as saver:
+        graph = build_hitl_graph(checkpointer=saver)
+        out = graph.invoke(
+            Command(resume={"approved": payload.approved, "role": role}),
+            config={"configurable": {"thread_id": tid}},
+        )
+
+    decision_status = str(out.get("decision_status") or "failed")
+    action_type = str(thread_row.get("action_type") or "")
+    final_status = decision_status
+    result_data: dict[str, Any] = {
+        "thread_id": tid,
+        "action_type": action_type,
+        "status": final_status,
+        "external_delivery_performed": bool(out.get("external_delivery_performed", False)),
+        "message": str(out.get("message") or ""),
+    }
+
+    if decision_status == "pending_commit" and action_type == "fhir_commit":
+        draft_id = str(thread_row.get("draft_id") or "")
+        try:
+            commit_res = await _execute_confirmed_fhir_write(
+                ConfirmFhirWriteRequest(
+                    draft_id=draft_id,
+                    subject_id=authorized_subject_id,
+                    approved=True,
+                ),
+                session=session,
+            )
+            final_status = "committed"
+            result_data.update(
+                {
+                    "status": final_status,
+                    "committed": True,
+                    "confirmed": True,
+                    "upstream_fhir_committed": bool((commit_res.get("data") or {}).get("upstream_fhir_committed")),
+                    "message": "Saved to Health Record.",
+                }
+            )
+        except AppError as exc:
+            final_status = "needs_check" if exc.code == "FHIR_WRITE_UNCONFIRMED" else "failed"
+            await query(
+                "UPDATE ai_hitl_threads SET status = %s, result_json = %s, updated_at = NOW() WHERE thread_id = %s;",
+                [final_status, json.dumps({"error_code": exc.code, "message": exc.message}), tid],
+            )
+            raise
+
+    await query(
+        "UPDATE ai_hitl_threads SET status = %s, result_json = %s, updated_at = NOW() WHERE thread_id = %s;",
+        [final_status, json.dumps(result_data), tid],
+    )
+    return {"success": True, "data": result_data}
