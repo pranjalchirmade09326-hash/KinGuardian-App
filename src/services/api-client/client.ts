@@ -1136,6 +1136,37 @@ export class DrGodlyApiClient {
       this.request<ApiResponse<any>>('POST', '/api/v1/ai/confirm-fhir-write', {
         body: payload,
         timeoutMs: 30000
+      }),
+
+    hitlStart: (payload: {
+      action_type: 'fhir_commit' | 'doctor_summary_share';
+      subject_id: string;
+      draft_id?: string;
+      summary: string;
+      query?: string;
+    }) =>
+      this.request<ApiResponse<any>>('POST', '/api/v1/ai/hitl/start', {
+        body: payload,
+        timeoutMs: 30000
+      }),
+
+    hitlGet: (threadId: string, subjectId: string) =>
+      this.request<ApiResponse<any>>('GET', `/api/v1/ai/hitl/${threadId}`, {
+        params: { subject_id: subjectId },
+        timeoutMs: 15000
+      }),
+
+    hitlResume: (
+      threadId: string,
+      payload: {
+        subject_id: string;
+        approved: boolean;
+        query?: string;
+      }
+    ) =>
+      this.request<ApiResponse<any>>('POST', `/api/v1/ai/hitl/${threadId}/resume`, {
+        body: payload,
+        timeoutMs: 30000
       })
   };
 
