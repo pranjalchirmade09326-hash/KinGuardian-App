@@ -18,6 +18,7 @@ import {
   HealthDataScope,
   SyncTelemetryResult
 } from './types';
+import { openWearablesClient } from './openWearablesClient';
 
 export interface OpenWearablesNativeBridge {
   initialize(config: { apiKey?: string; environment?: string }): Promise<boolean>;
@@ -124,6 +125,12 @@ export class OpenWearablesNativeAdapter implements HealthDataConnection {
     this.status = 'syncing';
     try {
       const records = await this.bridge.fetchLatestTelemetry({ limit: 100 });
+      await openWearablesClient
+        .syncSdkPayload('default', {
+          provider: this.provider,
+          readings: records
+        })
+        .catch(() => null);
       this.lastSyncedAt = new Date();
       this.status = 'up_to_date';
 

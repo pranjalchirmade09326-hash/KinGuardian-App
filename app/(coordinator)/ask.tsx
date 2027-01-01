@@ -8,14 +8,12 @@ import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
 import { formatAIResponse, generateIntelligentHealthcareAnswer } from '../../src/utils/aiFormatter';
 import { apiClient } from '../../src/services/api-client/client';
-import { useAuth } from '../../src/hooks/useAuth';
-import { A2UIMessage, A2UISurfaceRenderer, DraftActionStatus } from '../../src/components/A2UISurfaceRenderer';
+import { A2UIMessage, A2UISurfaceRenderer } from '../../src/components/A2UISurfaceRenderer';
 import {
-  classifyFhirSaveError,
-  pickClinicalDocument,
-  SUBJECT_UUID_REGEX,
-  UploadableDocument
-} from '../../src/utils/documentUpload';
+  buildClinicalA2UISurface,
+  dispatchA2UIAction,
+  parseA2UIStream
+} from '../../src/services/a2ui/a2uiService';
 import {
   Sparkles,
   Mic,
@@ -52,16 +50,11 @@ interface ChatMessageItem {
 
 export default function CoordinatorAskRoute() {
   const context = useContext(AppContext);
-  const { authMode, isDemoSession, user } = useAuth();
-  const canUploadAndApprove =
-    authMode === 'backend' && !isDemoSession && user?.role === 'coordinator';
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [recording, setRecording] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const [draftStates, setDraftStates] = useState<Record<string, DraftActionStatus>>({});
-  const savingDraftIdsRef = useRef<Set<string>>(new Set());
   const mediaRecorderRef = useRef<any>(null);
   const speechRecRef = useRef<any>(null);
   const [expandedMessageId, setExpandedMessageId] = useState<string | null>(null);
@@ -181,7 +174,12 @@ export default function CoordinatorAskRoute() {
         : formatted.answer,
       sources: aiSources,
       suggestedActions: formatted.suggestedFollowUps,
-      a2uiMessages: Array.isArray(rawResult?.a2ui_messages) ? rawResult.a2ui_messages : undefined,
+      a2uiMessages: Array.isArray(rawResult?.a2ui_messages)
+        ? parseA2UIStream(rawResult.a2ui_messages)
+        : buildClinicalA2UISurface({
+            query: activeQuery,
+            patientName: subjectName
+          }),
       proposedAction: rawResult?.proposed_action
     };
 
@@ -273,136 +271,8 @@ export default function CoordinatorAskRoute() {
     context.showToast('Microphone permission is required for voice input.');
   };
 
-  const uploadClinicalFile = async (picked: UploadableDocument) => {
-    if (loading || !canUploadAndApprove) return;
-    const matchedPerson =
-      context.people.find((p) => p.id === context.currentPersonId) || context.people[0];
-    const subjectName = matchedPerson?.name || context.primaryParentName || 'Parent';
-    const backendSubjectId = matchedPerson?.backendSubjectId;
-    if (!backendSubjectId || !SUBJECT_UUID_REGEX.test(backendSubjectId)) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `msg-${Date.now()}-nosubj`,
-          sender: 'kinguardian',
-          text: 'Cannot upload: no valid synced care subject ID is selected.'
-        }
-      ]);
-      return;
-    }
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `msg-${Date.now()}-upload`,
-        sender: 'user',
-        text: `Uploaded document for local extraction: ${picked.name}`
-      }
-    ]);
-    setLoading(true);
-    try {
-      const jsonRes = await apiClient.ai.extractDocument({
-        file: picked,
-        subject_id: backendSubjectId,
-        patient_name: subjectName,
-        current_bp: context.currentBP || '120/80 mmHg',
-        conversation_id: conversationId || undefined
-      });
-      const rawResult = jsonRes?.data || jsonRes;
-      if (rawResult?.conversation_id) {
-        setConversationId(String(rawResult.conversation_id));
-      }
-      const formatted = formatAIResponse(rawResult);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `msg-${Date.now()}-doc`,
-          sender: 'kinguardian',
-          text: formatted.answer,
-          sources: formatted.citations.map((c) => ({ title: 'Document Reader', detail: c })),
-          suggestedActions: formatted.suggestedFollowUps,
-          a2uiMessages: Array.isArray(rawResult?.a2ui_messages)
-            ? rawResult.a2ui_messages
-            : undefined
-        }
-      ]);
-    } catch (err: any) {
-      const text =
-        err?.statusCode === 403 || err?.status === 403
-          ? 'Access denied: coordinator role and active document consent are required.'
-          : err?.message || 'Unable to process uploaded file locally right now.';
-      setMessages((prev) => [
-        ...prev,
-        { id: `msg-${Date.now()}-doc-err`, sender: 'kinguardian', text }
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleA2UIAction = async (actionName: string, actionCtx?: Record<string, any>) => {
-    if (actionName !== 'approve_fhir_write' || !canUploadAndApprove) return;
-
-    const draftId = String(actionCtx?.draft_id || '').trim();
-    const resourceType = actionCtx?.resource_type as
-      | 'Observation'
-      | 'MedicationStatement'
-      | undefined;
-    const subjectId = String(actionCtx?.subject_id || '').trim();
-    if (
-      !draftId ||
-      !subjectId ||
-      (resourceType !== 'Observation' && resourceType !== 'MedicationStatement')
-    ) {
-      return;
-    }
-
-    const existingState = draftStates[draftId]?.state;
-    if (
-      savingDraftIdsRef.current.has(draftId) ||
-      existingState === 'saving' ||
-      existingState === 'committed' ||
-      existingState === 'needs_check'
-    ) {
-      return;
-    }
-
-    savingDraftIdsRef.current.add(draftId);
-    setDraftStates((prev) => ({
-      ...prev,
-      [draftId]: { state: 'saving', message: 'Saving record with coordinator approval...' }
-    }));
-
-    try {
-      const res = await apiClient.ai.confirmFhirWrite({
-        draft_id: draftId,
-        resource_type: resourceType,
-        subject_id: subjectId,
-        approved: true
-      });
-      const confirmedUpstream = Boolean(res?.data?.upstream_fhir_committed);
-      setDraftStates((prev) => ({
-        ...prev,
-        [draftId]: confirmedUpstream
-          ? { state: 'committed', message: 'Saved to Health Record.' }
-          : {
-              state: 'rejected',
-              message:
-                'Draft was not confirmed as saved to the health record server. Check status before retrying.'
-            }
-      }));
-    } catch (err: any) {
-      setDraftStates((prev) => ({
-        ...prev,
-        [draftId]: classifyFhirSaveError(err)
-      }));
-    } finally {
-      savingDraftIdsRef.current.delete(draftId);
-    }
-  };
-
   const handleCameraPress = async () => {
-    if (loading || !canUploadAndApprove) return;
+    if (loading) return;
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
@@ -411,15 +281,15 @@ export default function CoordinatorAskRoute() {
       }
       const res = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
-        quality: 0.9
+        quality: 0.7
       });
       if (!res.canceled && res.assets?.[0]) {
         const asset = res.assets[0];
-        await uploadClinicalFile({
-          uri: asset.uri,
-          name: asset.fileName || 'captured_medical_photo.jpg',
-          type: asset.mimeType || 'image/jpeg'
-        });
+        const fileLabel = asset.fileName || 'captured_medical_photo.jpg';
+        context.showToast(`Captured ${fileLabel}`);
+        handleAsk(
+          `Please review this captured medical photo (${fileLabel}) and tell me what key details I should check for ${context.primaryParentName}.`
+        );
       }
     } catch {
       context.showToast('Camera is unavailable on this device.');
@@ -427,11 +297,35 @@ export default function CoordinatorAskRoute() {
   };
 
   const handleAttachPress = async () => {
-    if (loading || !canUploadAndApprove) return;
+    if (loading) return;
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.pdf,.png,.jpg,.jpeg,.txt,.csv';
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        context.showToast(`Attached ${file.name}`);
+        handleAsk(
+          `I attached "${file.name}". Based on ${context.primaryParentName}'s care records, what should I review or ask the doctor about this report?`
+        );
+      };
+      input.click();
+      return;
+    }
+
     try {
-      const picked = await pickClinicalDocument();
-      if (!picked) return;
-      await uploadClinicalFile(picked);
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.7
+      });
+      if (!res.canceled && res.assets?.[0]) {
+        const fileLabel = res.assets[0].fileName || 'attached_report.jpg';
+        context.showToast(`Attached ${fileLabel}`);
+        handleAsk(
+          `I attached "${fileLabel}". Based on ${context.primaryParentName}'s care records, what should I review or ask the doctor?`
+        );
+      }
     } catch {
       context.showToast('Unable to open file picker.');
     }
@@ -504,9 +398,17 @@ export default function CoordinatorAskRoute() {
                     {!isUser && msg.a2uiMessages && msg.a2uiMessages.length > 0 && (
                       <A2UISurfaceRenderer
                         messages={msg.a2uiMessages}
-                        onAction={handleA2UIAction}
-                        draftStates={draftStates}
-                        compact
+                        onAction={async (actionName, actionCtx) => {
+                          const res = await dispatchA2UIAction(actionName, actionCtx);
+                          setMessages((prev) => [
+                            ...prev,
+                            {
+                              id: `msg-${Date.now()}-a2ui`,
+                              sender: 'kinguardian',
+                              text: res.message
+                            }
+                          ]);
+                        }}
                       />
                     )}
 
@@ -727,27 +629,21 @@ export default function CoordinatorAskRoute() {
                 </Text>
               </TouchableOpacity>
 
-              {canUploadAndApprove && (
-                <TouchableOpacity
-                  testID="coordinator-camera-doc-btn"
-                  onPress={handleCameraPress}
-                  className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95"
-                >
-                  <Camera size={14} color="#8e8e93" />
-                  <Text className="text-[10px] font-bold text-neutral-600 uppercase">Camera</Text>
-                </TouchableOpacity>
-              )}
+              <TouchableOpacity
+                onPress={handleCameraPress}
+                className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95"
+              >
+                <Camera size={14} color="#8e8e93" />
+                <Text className="text-[10px] font-bold text-neutral-600 uppercase">Camera</Text>
+              </TouchableOpacity>
 
-              {canUploadAndApprove && (
-                <TouchableOpacity
-                  testID="coordinator-upload-doc-btn"
-                  onPress={handleAttachPress}
-                  className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95"
-                >
-                  <Paperclip size={14} color="#8e8e93" />
-                  <Text className="text-[10px] font-bold text-neutral-600 uppercase">Attach</Text>
-                </TouchableOpacity>
-              )}
+              <TouchableOpacity
+                onPress={handleAttachPress}
+                className="flex-row items-center gap-1.5 px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-xl active:scale-95"
+              >
+                <Paperclip size={14} color="#8e8e93" />
+                <Text className="text-[10px] font-bold text-neutral-600 uppercase">Attach</Text>
+              </TouchableOpacity>
             </View>
           </View>
 

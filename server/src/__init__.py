@@ -1,1 +1,0 @@
-"""KinGuardian Python Backend Package."""
