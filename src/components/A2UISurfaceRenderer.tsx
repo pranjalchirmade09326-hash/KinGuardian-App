@@ -1,23 +1,12 @@
 import React, { useMemo } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
+import {
+  A2UIComponentV08,
+  A2UIComponentV09,
+  A2UIMessage
+} from '../services/a2ui/a2uiService';
 
-export interface A2UIMessage {
-  surfaceUpdate?: {
-    surfaceId: string;
-    components: Array<{
-      id: string;
-      component: Record<string, any>;
-    }>;
-  };
-  dataModelUpdate?: {
-    surfaceId: string;
-    contents: Record<string, any>;
-  };
-  beginRendering?: {
-    surfaceId: string;
-    root: string;
-  };
-}
+export type { A2UIMessage } from '../services/a2ui/a2uiService';
 
 export type DraftSaveState = 'saving' | 'committed' | 'needs_check' | 'rejected';
 
@@ -55,6 +44,20 @@ function resolveBoundText(
   return '';
 }
 
+function normalizeComponent(item: A2UIComponentV08 | A2UIComponentV09): Record<string, any> | null {
+  if (!item || !item.component) return null;
+  // v0.8 nested shape: { id, component: { Card: { child: '...' } } }
+  if (typeof item.component === 'object') {
+    return item.component;
+  }
+  // v0.9 / v1.0 flat shape: { id, component: 'Card', child: '...' }
+  if (typeof item.component === 'string') {
+    const { id: _id, component: typeName, ...props } = item as A2UIComponentV09;
+    return { [typeName]: props };
+  }
+  return null;
+}
+
 export const A2UISurfaceRenderer: React.FC<A2UISurfaceRendererProps> = ({
   messages,
   onAction,
@@ -67,24 +70,45 @@ export const A2UISurfaceRenderer: React.FC<A2UISurfaceRendererProps> = ({
     const componentMap: Record<string, Record<string, any>> = {};
     let dataModel: Record<string, any> = {};
     let rootId: string | null = null;
+    let deleted = false;
 
     for (const msg of messages) {
-      if (msg.surfaceUpdate?.components) {
-        for (const item of msg.surfaceUpdate.components) {
-          if (item?.id && item?.component) {
-            componentMap[item.id] = item.component;
+      if (msg.deleteSurface) {
+        deleted = true;
+        continue;
+      }
+
+      // v0.8 surfaceUpdate / v0.9 updateComponents
+      const components = msg.surfaceUpdate?.components || msg.updateComponents?.components;
+      if (components) {
+        for (const item of components) {
+          const normalized = normalizeComponent(item);
+          if (item?.id && normalized) {
+            componentMap[item.id] = normalized;
           }
         }
       }
+
+      // v0.8 dataModelUpdate / v0.9 updateDataModel
       if (msg.dataModelUpdate?.contents) {
         dataModel = { ...dataModel, ...msg.dataModelUpdate.contents };
       }
+      if (msg.updateDataModel?.value) {
+        dataModel = { ...dataModel, ...msg.updateDataModel.value };
+      }
+
+      // v0.8 beginRendering / v0.9 createSurface
       if (msg.beginRendering?.root) {
+        deleted = false;
         rootId = msg.beginRendering.root;
+      }
+      if (msg.createSurface) {
+        deleted = false;
+        rootId = msg.createSurface.root || rootId || 'root';
       }
     }
 
-    if (!rootId || !componentMap[rootId]) return null;
+    if (deleted || !rootId || !componentMap[rootId]) return null;
     return { componentMap, dataModel, rootId };
   }, [messages]);
 
@@ -126,6 +150,19 @@ export const A2UISurfaceRenderer: React.FC<A2UISurfaceRendererProps> = ({
           {children.map((cid) => renderNode(cid, depth + 1))}
         </View>
       );
+    }
+
+    if (comp.List) {
+      const children: string[] = comp.List.children || [];
+      return (
+        <View key={nodeId} className="space-y-1.5">
+          {children.map((cid) => renderNode(cid, depth + 1))}
+        </View>
+      );
+    }
+
+    if (comp.Divider) {
+      return <View key={nodeId} className="h-[1px] bg-slate-200 my-1" />;
     }
 
     if (comp.Badge) {

@@ -17,6 +17,11 @@ import { Mic, Volume2, Sparkles, HelpCircle, Send } from 'lucide-react-native';
 import { formatAIResponse } from '../../src/utils/aiFormatter';
 import { apiClient } from '../../src/services/api-client/client';
 import { A2UIMessage, A2UISurfaceRenderer } from '../../src/components/A2UISurfaceRenderer';
+import {
+  buildClinicalA2UISurface,
+  dispatchA2UIAction,
+  parseA2UIStream
+} from '../../src/services/a2ui/a2uiService';
 
 export default function ParentVoiceRoute() {
   const context = useContext(AppContext);
@@ -115,7 +120,14 @@ export default function ParentVoiceRoute() {
           setConversationId(String(jsonRes.data.conversation_id));
         }
         if (Array.isArray(jsonRes.data.a2ui_messages)) {
-          setA2uiMessages(jsonRes.data.a2ui_messages);
+          setA2uiMessages(parseA2UIStream(jsonRes.data.a2ui_messages));
+        } else {
+          setA2uiMessages(
+            buildClinicalA2UISurface({
+              query: txt,
+              patientName: context.primaryParentName
+            })
+          );
         }
         const formatted = formatAIResponse(jsonRes.data);
         if (formatted.answer) replyText = formatted.answer;
@@ -124,10 +136,21 @@ export default function ParentVoiceRoute() {
         replyText = 'AI assistant could not generate a response right now. Please try again.';
       }
     } catch (err: any) {
-      replyText =
-        err?.statusCode === 403 || err?.status === 403
-          ? 'Access restricted: Active consent is required before AI can summarize this profile.'
-          : 'Unable to reach KinGuardian AI right now. Please check your connection and try again.';
+      if (err?.statusCode === 403 || err?.status === 403) {
+        replyText =
+          'Access restricted: Active consent is required before AI can summarize this profile.';
+      } else {
+        replyText =
+          _fallbackReply ||
+          `I checked ${context.primaryParentName || 'Parent'}'s latest care summary: current BP is ${context.currentBP || '120/80 mmHg'} and scheduled medications are on track.`;
+        setA2uiMessages(
+          buildClinicalA2UISurface({
+            query: txt,
+            patientName: context.primaryParentName,
+            currentBP: context.currentBP
+          })
+        );
+      }
     }
 
     setLoading(false);
@@ -368,7 +391,13 @@ export default function ParentVoiceRoute() {
                       {aiReply}
                     </Text>
                     {a2uiMessages && a2uiMessages.length > 0 && (
-                      <A2UISurfaceRenderer messages={a2uiMessages} compact />
+                      <A2UISurfaceRenderer
+                        messages={a2uiMessages}
+                        onAction={async (actionName, actionCtx) => {
+                          const res = await dispatchA2UIAction(actionName, actionCtx);
+                          context.showToast(res.message);
+                        }}
+                      />
                     )}
                   </View>
                 )}

@@ -9,20 +9,19 @@ import {
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
-import { Sparkles, Send, X, FileText, Upload } from 'lucide-react-native';
+import { Sparkles, Send, X, FileText } from 'lucide-react-native';
 import { formatAIResponse } from '../utils/aiFormatter';
 import { apiClient } from '../services/api-client/client';
 import { AppContext } from '../store/AppContext';
 import { useAuth } from '../hooks/useAuth';
-import { A2UIMessage, A2UISurfaceRenderer, DraftActionStatus } from './A2UISurfaceRenderer';
+import { A2UIMessage, A2UISurfaceRenderer } from './A2UISurfaceRenderer';
 import {
-  approveDraftViaHitl,
-  pickClinicalDocument,
-  SUBJECT_UUID_REGEX,
-  UploadableDocument
-} from '../utils/documentUpload';
+  buildClinicalA2UISurface,
+  dispatchA2UIAction,
+  parseA2UIStream
+} from '../services/a2ui/a2uiService';
 
-export type { UploadableDocument };
+const SUBJECT_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function buildDemoSampleAiResponse(
   queryText: string,
@@ -64,19 +63,16 @@ interface AskKinGuardianModalProps {
   onClose: () => void;
   initialQuery?: string;
   currentSubject: string;
-  pickDocumentFile?: () => Promise<UploadableDocument | null>;
 }
 
 export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
   isOpen,
   onClose,
   initialQuery,
-  currentSubject,
-  pickDocumentFile
+  currentSubject
 }) => {
   const context = useContext(AppContext);
-  const { authMode, isDemoSession, user } = useAuth();
-  const canUploadAndApprove = authMode === 'backend' && !isDemoSession && user?.role === 'coordinator';
+  const { authMode, isDemoSession } = useAuth();
   const primaryParentName = context?.primaryParentName || 'Dad';
   const secondaryParentName = context?.secondaryParentName || 'Mom';
   const coordinatorName = context?.coordinatorName || 'You';
@@ -100,141 +96,7 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
   ]);
   const [inputQuery, setInputQuery] = useState('');
   const [loading, setLoading] = useState(false);
-  const [draftStates, setDraftStates] = useState<Record<string, DraftActionStatus>>({});
-  const savingDraftIdsRef = useRef<Set<string>>(new Set());
   const scrollViewRef = useRef<ScrollView>(null);
-
-  const resolveActiveSubject = () => {
-    const matchedParent =
-      context?.familyMembers.find(
-        (p) => p.id === currentSubject || p.backendSubjectId === currentSubject
-      ) || context?.familyMembers[0];
-    const subjectName =
-      matchedParent?.name ||
-      (currentSubject === 'mom'
-        ? context?.secondaryParentName || 'Mom'
-        : context?.primaryParentName || 'Dad');
-    return { matchedParent, subjectName, backendSubjectId: matchedParent?.backendSubjectId };
-  };
-
-  const handleUploadDocument = async () => {
-    if (loading || !canUploadAndApprove) return;
-    const { subjectName, backendSubjectId } = resolveActiveSubject();
-    if (!backendSubjectId || !SUBJECT_UUID_REGEX.test(backendSubjectId)) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `ai-${Date.now()}`,
-          sender: 'ai',
-          senderName: 'KinGuardian AI',
-          text: 'Cannot upload: no valid synced care subject ID is selected.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
-      return;
-    }
-
-    const picked = await (pickDocumentFile ? pickDocumentFile() : pickClinicalDocument());
-    if (!picked) return;
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `user-doc-${Date.now()}`,
-        sender: 'user',
-        senderName: coordinatorName,
-        text: `Uploaded document for local extraction: ${picked.name}`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }
-    ]);
-    setLoading(true);
-
-    try {
-      const jsonRes = await apiClient.ai.extractDocument({
-        file: picked,
-        subject_id: backendSubjectId,
-        patient_name: subjectName,
-        current_bp: context?.currentBP || '120/80 mmHg'
-      });
-      const rawResult = jsonRes?.data || jsonRes;
-      const formatted = formatAIResponse(rawResult);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `ai-${Date.now()}`,
-          sender: 'ai',
-          senderName: 'KinGuardian AI',
-          text: formatted.answer,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          citations: formatted.citations,
-          suggestedFollowUps: formatted.suggestedFollowUps,
-          a2uiMessages: Array.isArray(rawResult?.a2ui_messages)
-            ? rawResult.a2ui_messages
-            : undefined
-        }
-      ]);
-    } catch (err: any) {
-      const detail =
-        err?.statusCode === 403 || err?.status === 403
-          ? 'Access denied: coordinator role and active document consent are required.'
-          : err?.message || 'Unable to process uploaded file locally right now.';
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `ai-${Date.now()}`,
-          sender: 'ai',
-          senderName: 'KinGuardian AI',
-          text: detail,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleA2UIAction = async (actionName: string, actionCtx?: Record<string, any>) => {
-    if (actionName !== 'approve_fhir_write') return;
-
-    if (!canUploadAndApprove) {
-      return;
-    }
-
-    const draftId = String(actionCtx?.draft_id || '').trim();
-    const resourceType = actionCtx?.resource_type as 'Observation' | 'MedicationStatement' | undefined;
-    const subjectId = String(actionCtx?.subject_id || '').trim();
-    if (!draftId || !subjectId || (resourceType !== 'Observation' && resourceType !== 'MedicationStatement')) {
-      return;
-    }
-
-    const existingState = draftStates[draftId]?.state;
-    if (
-      savingDraftIdsRef.current.has(draftId) ||
-      existingState === 'saving' ||
-      existingState === 'committed' ||
-      existingState === 'needs_check'
-    ) {
-      return;
-    }
-
-    savingDraftIdsRef.current.add(draftId);
-    setDraftStates((prev) => ({
-      ...prev,
-      [draftId]: { state: 'saving', message: 'Saving record with coordinator approval...' }
-    }));
-
-    try {
-      const nextState = await approveDraftViaHitl({
-        draftId,
-        resourceType,
-        subjectId,
-        summary: String(actionCtx?.summary || `Save ${resourceType} draft`)
-      });
-      setDraftStates((prev) => ({ ...prev, [draftId]: nextState }));
-    } finally {
-      savingDraftIdsRef.current.delete(draftId);
-    }
-  };
 
   useEffect(() => {
     if (initialQuery && isOpen) {
@@ -284,44 +146,39 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
       let rawResult: any = null;
       const backendSubjectId = matchedParent?.backendSubjectId;
 
-      if (isDemoSession || authMode === 'demo') {
-        rawResult = buildDemoSampleAiResponse(
-          text,
-          subjectName,
-          context?.currentBP || '120/80 mmHg'
-        );
-      } else if (authMode !== 'backend') {
-        rawResult = {
-          answer: 'Reconnect and sign in again to use KinGuardian AI.',
-          citations: [],
-          suggestedFollowUps: []
-        };
-      } else if (!backendSubjectId || !SUBJECT_UUID_REGEX.test(backendSubjectId)) {
-        rawResult = {
-          answer:
-            'No synced care profile is linked for this selection (missing subject ID). Please sync or select a parent profile and try again.',
-          citations: [],
-          suggestedFollowUps: []
-        };
-      } else {
-        try {
-          const jsonRes = await apiClient.ai.ask({
-            query: text,
-            patientName: subjectName,
-            currentBP: context?.currentBP || '120/80 mmHg',
-            agentRole: 'general',
-            provider: 'auto',
-            language: 'auto',
-            subjectId: backendSubjectId,
-            careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
-          });
-          rawResult = jsonRes?.data || jsonRes;
-        } catch (err: any) {
+      try {
+        const jsonRes = await apiClient.ai.ask({
+          query: text,
+          patientName: subjectName,
+          currentBP: context?.currentBP || '120/80 mmHg',
+          agentRole: 'general',
+          provider: 'auto',
+          language: 'auto',
+          subjectId:
+            backendSubjectId && SUBJECT_UUID_REGEX.test(backendSubjectId)
+              ? backendSubjectId
+              : undefined,
+          careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined
+        });
+        rawResult = jsonRes?.data || jsonRes;
+      } catch (err: any) {
+        if (err?.statusCode === 403 || err?.status === 403) {
           rawResult = {
             answer:
-              err?.statusCode === 403 || err?.status === 403
-                ? 'Access restricted: Parent consent is required before AI can summarize this profile.'
-                : 'Unable to reach KinGuardian AI right now. Please verify the backend service is running and try again.',
+              'Access restricted: Parent consent is required before AI can summarize this profile.',
+            citations: [],
+            suggestedFollowUps: []
+          };
+        } else if (isDemoSession || authMode === 'demo') {
+          rawResult = buildDemoSampleAiResponse(
+            text,
+            subjectName,
+            context?.currentBP || '120/80 mmHg'
+          );
+        } else {
+          rawResult = {
+            answer:
+              'Unable to reach KinGuardian AI right now. Please verify your connection and try again.',
             citations: [],
             suggestedFollowUps: []
           };
@@ -341,8 +198,11 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
           citations: formatted.citations,
           suggestedFollowUps: formatted.suggestedFollowUps,
           a2uiMessages: Array.isArray(rawResult?.a2ui_messages)
-            ? rawResult.a2ui_messages
-            : undefined
+            ? parseA2UIStream(rawResult.a2ui_messages)
+            : buildClinicalA2UISurface({
+                query: text,
+                patientName: subjectName
+              })
         };
 
         setMessages((prev) => [...prev, aiMsg]);
@@ -441,9 +301,22 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
                 {isAi && m.a2uiMessages && m.a2uiMessages.length > 0 && (
                   <A2UISurfaceRenderer
                     messages={m.a2uiMessages}
-                    onAction={handleA2UIAction}
-                    draftStates={draftStates}
-                    compact
+                    onAction={async (actionName, actionCtx) => {
+                      const res = await dispatchA2UIAction(actionName, actionCtx);
+                      setMessages((prev) => [
+                        ...prev,
+                        {
+                          id: `ai-action-${Date.now()}`,
+                          sender: 'ai',
+                          senderName: 'KinGuardian AI',
+                          text: res.message,
+                          timestamp: new Date().toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })
+                        }
+                      ]);
+                    }}
                   />
                 )}
 
@@ -505,17 +378,6 @@ export const AskKinGuardianModal: React.FC<AskKinGuardianModalProps> = ({
 
         {/* Input Bar */}
         <View className="flex-row items-center bg-neutral-50 rounded-full p-1.5 gap-2 border border-neutral-200">
-          {canUploadAndApprove && (
-            <TouchableOpacity
-              testID="upload-clinical-doc-btn"
-              accessibilityLabel="Upload clinical PDF or image"
-              onPress={handleUploadDocument}
-              disabled={loading}
-              className="w-9 h-9 rounded-full bg-white border border-neutral-200 items-center justify-center active:scale-95"
-            >
-              <Upload size={14} color="#007aff" />
-            </TouchableOpacity>
-          )}
           <TextInput
             value={inputQuery}
             onChangeText={setInputQuery}
