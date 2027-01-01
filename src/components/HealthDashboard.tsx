@@ -498,30 +498,52 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               </View>
 
               <View className="space-y-2 pt-1">
-                <TouchableOpacity
-                  onPress={() => alert('Dialing Chennai Caregiver Priya: +91 98400 12345')}
-                  className="w-full bg-[#ff3b30] py-3 rounded-2xl items-center justify-center active:scale-95"
-                >
-                  <Text className="text-white text-xs font-bold">📞 Call Caregiver Priya</Text>
-                </TouchableOpacity>
+                {(() => {
+                  const primaryContact =
+                    context?.emergencyContacts?.find((c) => c.is_primary) ||
+                    context?.emergencyContacts?.[0];
+                  const caregiverFirstName = primaryContact?.name?.split(' ')[0] || 'Caregiver';
+                  return (
+                    <>
+                      <TouchableOpacity
+                        onPress={() =>
+                          alert(
+                            primaryContact?.phone
+                              ? `Dialing ${primaryContact.name}: ${primaryContact.phone}`
+                              : 'No emergency caregiver phone configured yet. Add one in Family Coordination.'
+                          )
+                        }
+                        className="w-full bg-[#ff3b30] py-3 rounded-2xl items-center justify-center active:scale-95"
+                      >
+                        <Text className="text-white text-xs font-bold">
+                          📞 Call {primaryContact ? primaryContact.name : 'Caregiver'}
+                        </Text>
+                      </TouchableOpacity>
 
-                <View className="flex-row gap-2">
-                  <TouchableOpacity
-                    onPress={() => router.push('/parent/dad/summary')}
-                    className="flex-1 bg-neutral-100 py-3 rounded-2xl items-center justify-center active:scale-95"
-                  >
-                    <Text className="text-neutral-700 text-[10px] font-bold">
-                      Emergency Summary
-                    </Text>
-                  </TouchableOpacity>
+                      <View className="flex-row gap-2">
+                        <TouchableOpacity
+                          onPress={() =>
+                            router.push(`/parent/${dad?.id || 'dad'}/summary` as any)
+                          }
+                          className="flex-1 bg-neutral-100 py-3 rounded-2xl items-center justify-center active:scale-95"
+                        >
+                          <Text className="text-neutral-700 text-[10px] font-bold">
+                            Emergency Summary
+                          </Text>
+                        </TouchableOpacity>
 
-                  <TouchableOpacity
-                    onPress={() => router.push('/family-chat')}
-                    className="flex-1 bg-neutral-100 py-3 rounded-2xl items-center justify-center active:scale-95"
-                  >
-                    <Text className="text-neutral-700 text-[10px] font-bold">Message Suresh</Text>
-                  </TouchableOpacity>
-                </View>
+                        <TouchableOpacity
+                          onPress={() => router.push('/family-chat')}
+                          className="flex-1 bg-neutral-100 py-3 rounded-2xl items-center justify-center active:scale-95"
+                        >
+                          <Text className="text-neutral-700 text-[10px] font-bold">
+                            Message {caregiverFirstName}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </>
+                  );
+                })()}
               </View>
             </View>
           ) : activeGuardianMoment ? (
@@ -589,7 +611,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <TouchableOpacity
                   onPress={() => {
                     openWhatsApp({
-                      phone: '9270756299',
+                      phone: dad?.phone || (context?.isDemoAccount ? '9270756299' : ''),
                       text: WhatsAppTemplates.checkInRequest(
                         activeGuardianMoment.subject_name || context?.primaryParentName || 'Dad'
                       )
@@ -647,7 +669,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <TouchableOpacity
                 onPress={() => {
                   openWhatsApp({
-                    phone: '9270756299',
+                    phone: dad?.phone || (context?.isDemoAccount ? '9270756299' : ''),
                     text: WhatsAppTemplates.emergencyAlert(
                       context?.primaryParentName || 'Dad',
                       'Blood Pressure',

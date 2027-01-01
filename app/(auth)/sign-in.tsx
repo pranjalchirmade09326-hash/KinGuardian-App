@@ -48,6 +48,8 @@ export default function SignInScreen() {
     if (result.success) {
       if (result.user?.role === 'parent') {
         router.replace('/(parent)');
+      } else if (result.user?.role === 'caregiver') {
+        router.replace('/(caregiver)');
       } else {
         router.replace('/(coordinator)');
       }

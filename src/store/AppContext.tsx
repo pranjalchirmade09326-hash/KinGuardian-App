@@ -25,7 +25,11 @@ import {
   AlertCreateInput,
   ListAlertsQuery,
   MedicalProfile,
-  MedicalRecordInput
+  MedicalRecordInput,
+  ConsentCategory,
+  ConsentScopesMap,
+  MemberConsentGrant,
+  ConsentAuditEntry
 } from '../types';
 
 export interface AppContextType {
@@ -162,6 +166,18 @@ export interface AppContextType {
   handleResetLoop: () => void;
   consentApproved: boolean;
   setConsentApproved: (approved: boolean) => void;
+  memberConsents: MemberConsentGrant[];
+  consentAuditLog: readonly ConsentAuditEntry[];
+  consentCacheVersion: number;
+  grantOrUpdateMemberConsent: (params: {
+    granteeId: string;
+    granteeName: string;
+    granteeRole: string;
+    scopes: ConsentScopesMap;
+    expiresInSeconds?: number | null;
+  }) => Promise<void>;
+  revokeMemberConsent: (granteeId: string, granteeName: string, reason?: string) => Promise<void>;
+  hasConsentFor: (category: ConsentCategory, granteeId?: string) => boolean;
   currentScenario:
     | 'normal'
     | 'medication-missed'

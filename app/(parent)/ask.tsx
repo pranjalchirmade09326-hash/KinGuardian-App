@@ -15,6 +15,8 @@ import { SimulatorControls } from '../../src/components/SimulatorControls';
 import { useRouter } from 'expo-router';
 import { Mic, Volume2, Sparkles, HelpCircle, Send } from 'lucide-react-native';
 import { formatAIResponse } from '../../src/utils/aiFormatter';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PARENT_LANG_STORAGE_KEY } from '../../src/i18n/parentLanguages';
 import { apiClient } from '../../src/services/api-client/client';
 import { A2UIMessage, A2UISurfaceRenderer } from '../../src/components/A2UISurfaceRenderer';
 import {
@@ -105,12 +107,13 @@ export default function ParentVoiceRoute() {
     if (apptsList) careContextParts.push(`Appointments: ${apptsList}`);
 
     try {
+      const parentLang = (await AsyncStorage.getItem(PARENT_LANG_STORAGE_KEY).catch(() => null)) || 'en';
       const jsonRes = await apiClient.ai.ask({
         query: txt,
         patientName: context.primaryParentName || 'Parent',
         currentBP: context.currentBP || '120/80 mmHg',
-        provider: 'auto',
-        language: 'auto',
+        provider: parentLang !== 'en' ? 'sarvam' : 'auto',
+        language: parentLang,
         subjectId: matchedParent?.backendSubjectId || undefined,
         conversationId: conversationId || undefined,
         careContext: careContextParts.length > 0 ? careContextParts.join('\n') : undefined

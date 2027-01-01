@@ -8,9 +8,13 @@ export default function CoordinatorLayout() {
     return <Redirect href="/(auth)/sign-in" />;
   }
 
-  // AUTH-002: Parents cannot access coordinator routes
+  // AUTH-002: Parents & Caregivers cannot access coordinator routes
   if (!isLoading && user?.role === 'parent') {
     return <Redirect href="/(parent)" />;
+  }
+
+  if (!isLoading && user?.role === 'caregiver') {
+    return <Redirect href="/(caregiver)" />;
   }
 
   return <Stack screenOptions={{ headerShown: false }} />;

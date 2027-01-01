@@ -407,6 +407,23 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
     showToast(`Approved ${selected.length} item(s) for clinical mapping.`);
   };
 
+  if (context?.hasConsentFor && !context.hasConsentFor('documents')) {
+    return (
+      <View className="flex-1 bg-[#f2f2f7] p-6 justify-center items-center">
+        <View className="bg-white rounded-2xl p-6 border border-red-100 items-center space-y-2.5 max-w-md w-full">
+          <AlertTriangle size={28} color="#ff3b30" />
+          <Text className="text-base font-bold text-neutral-900 text-center">
+            Document Access Restricted
+          </Text>
+          <Text className="text-xs text-neutral-500 text-center leading-relaxed">
+            Your parent has revoked or expired access to Clinical Documents. Cached document views
+            have been cleared.
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <ScrollView className="flex-1 bg-[#f2f2f7]">
       {/* Mini Header */}
@@ -840,9 +857,28 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
 
                       {extractedByDoc[doc.id] && (
                         <View className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-2">
-                          <Text className="text-[10px] font-extrabold text-amber-800 uppercase tracking-wider">
-                            AI Extracted Candidates (Tap to select for clinical mapping)
-                          </Text>
+                          <View className="flex-row items-center justify-between">
+                            <Text className="text-[10px] font-extrabold text-amber-800 uppercase tracking-wider flex-1 pr-2">
+                              AI Extracted Candidates (Draft)
+                            </Text>
+                            <View
+                              className={`px-2 py-0.5 rounded-full ${
+                                approvedInfoByDoc[doc.id] ? 'bg-emerald-100' : 'bg-amber-200/80'
+                              }`}
+                            >
+                              <Text
+                                className={`text-[8px] font-extrabold uppercase ${
+                                  approvedInfoByDoc[doc.id]
+                                    ? 'text-emerald-800'
+                                    : 'text-amber-900'
+                                }`}
+                              >
+                                {approvedInfoByDoc[doc.id]
+                                  ? 'Approved'
+                                  : 'Pending Human Approval'}
+                              </Text>
+                            </View>
+                          </View>
                           {extractedByDoc[doc.id].map((c, idx) => {
                             const isSelected = (selectedMarkersByDoc[doc.id] || []).includes(
                               c.marker
@@ -866,7 +902,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                                 <Text className="text-[9px] font-bold text-neutral-500">
                                   {isApproved
                                     ? 'APPROVED'
-                                    : `${Math.round(c.confidence * 100)}% conf.`}
+                                    : `DRAFT · ${Math.round(c.confidence * 100)}% conf.`}
                                 </Text>
                               </TouchableOpacity>
                             );
@@ -878,14 +914,36 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                               {approvedInfoByDoc[doc.id].actor} at {approvedInfoByDoc[doc.id].at}
                             </Text>
                           ) : (
-                            <TouchableOpacity
-                              onPress={() => handleApproveSelected(doc.id)}
-                              className="bg-emerald-600 py-2 rounded-lg items-center"
-                            >
-                              <Text className="text-white text-[10px] font-bold uppercase">
-                                Approve Selected for Clinical Mapping
-                              </Text>
-                            </TouchableOpacity>
+                            <View className="flex-row gap-2">
+                              <TouchableOpacity
+                                onPress={() => handleApproveSelected(doc.id)}
+                                className="flex-1 bg-emerald-600 py-2 rounded-lg items-center"
+                              >
+                                <Text className="text-white text-[10px] font-bold uppercase">
+                                  Approve Selected
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setExtractedByDoc((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[doc.id];
+                                    return copy;
+                                  });
+                                  setSelectedMarkersByDoc((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[doc.id];
+                                    return copy;
+                                  });
+                                  showToast('Draft extraction discarded. No clinical data written.');
+                                }}
+                                className="px-3 bg-white border border-amber-300 py-2 rounded-lg items-center"
+                              >
+                                <Text className="text-amber-900 text-[10px] font-bold uppercase">
+                                  Discard Draft
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
                           )}
                         </View>
                       )}

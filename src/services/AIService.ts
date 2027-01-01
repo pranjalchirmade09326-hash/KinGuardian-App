@@ -154,10 +154,78 @@ export class MockAIService implements AIService {
   }
 }
 
+export async function askSarvamDirect(payload: {
+  query: string;
+  patientName: string;
+  currentBP: string;
+  language?: string;
+  subjectId?: string;
+  careContext?: string;
+}): Promise<{
+  answer: string;
+  citations: string[];
+  a2ui_messages: A2UIMessage[];
+}> {
+  const apiKey = process.env.EXPO_PUBLIC_SARVAM_API_KEY || '';
+  if (!apiKey || apiKey.startsWith('your_')) {
+    throw new Error('EXPO_PUBLIC_SARVAM_API_KEY is not configured');
+  }
+
+  const langHint =
+    payload.language && payload.language !== 'en' && payload.language !== 'auto'
+      ? `Reply in language code "${payload.language}" using warm, simple words.`
+      : 'Reply in clear, empathetic English.';
+
+  const res = await fetch('https://api.sarvam.ai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'api-subscription-key': apiKey
+    },
+    body: JSON.stringify({
+      model: 'sarvam-m',
+      messages: [
+        {
+          role: 'system',
+          content: `You are KinGuardian AI, a caring elder-care assistant. ${langHint} Keep answers concise (2-4 sentences) and remind the user to consult a doctor for medical decisions.`
+        },
+        {
+          role: 'user',
+          content: `Patient: ${payload.patientName}\nBP: ${payload.currentBP}\n${payload.careContext || ''}\nQuestion: ${payload.query}`
+        }
+      ]
+    })
+  });
+
+  if (!res.ok) {
+    throw new Error(`Sarvam AI error (${res.status})`);
+  }
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const answer = (json.choices?.[0]?.message?.content || '').trim();
+  if (!answer) {
+    throw new Error('Empty response from Sarvam AI');
+  }
+
+  return {
+    answer,
+    citations: ['Sarvam AI (sarvam-m)', 'KinGuardian Care Context'],
+    a2ui_messages: buildClinicalA2UISurface({
+      query: payload.query,
+      patientName: payload.patientName,
+      subjectId: payload.subjectId,
+      currentBP: payload.currentBP
+    })
+  };
+}
+
 export async function askGeminiDirect(payload: {
   query: string;
   patientName: string;
   currentBP: string;
+  language?: string;
   subjectId?: string;
   careContext?: string;
 }): Promise<{
@@ -170,9 +238,15 @@ export async function askGeminiDirect(payload: {
     throw new Error('EXPO_PUBLIC_GEMINI_API_KEY is not configured');
   }
 
+  const langInstruction =
+    payload.language && payload.language !== 'en' && payload.language !== 'auto'
+      ? `Respond in the user's selected language (${payload.language}) using simple, elder-friendly words.`
+      : '';
+
   const ai = new GoogleGenAI({ apiKey });
   const prompt = [
     `You are KinGuardian AI, an empathetic cross-border elder care assistant.`,
+    langInstruction,
     `Patient: ${payload.patientName}`,
     `Current BP: ${payload.currentBP}`,
     payload.careContext ? `Context:\n${payload.careContext}` : '',

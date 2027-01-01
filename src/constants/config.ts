@@ -1,6 +1,10 @@
-const hostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+const hostname =
+  typeof window !== 'undefined' && window.location ? window.location.hostname : 'localhost';
 const isLocal = hostname === 'localhost' || hostname === '127.0.0.1';
-const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+const origin =
+  typeof window !== 'undefined' && window.location
+    ? window.location.origin
+    : 'http://localhost:3000';
 
 export const CONFIG = {
   apiUrl:

@@ -38,7 +38,7 @@ import { fhirGatewayClient } from '../fhir/fhirClient';
 import { fileNestClient } from '../filenest/fileNestClient';
 import { openWearablesClient } from '../health/openWearablesClient';
 import { kestraClient } from '../pipelines/kestraClient';
-import { askGeminiDirect } from '../AIService';
+import { askGeminiDirect, askSarvamDirect } from '../AIService';
 
 export class DrGodlyApiError extends Error {
   public readonly code: string;
@@ -1053,11 +1053,31 @@ export class DrGodlyApiClient {
       conversationId?: string;
       careContext?: string;
     }) => {
+      const regionalLangs = new Set(['hi', 'ta', 'te', 'kn', 'mr', 'bn']);
+      if (
+        payload.provider === 'sarvam' ||
+        (payload.language && regionalLangs.has(payload.language.toLowerCase()))
+      ) {
+        try {
+          const sarvamResult = await askSarvamDirect({
+            query: payload.query,
+            patientName: payload.patientName,
+            currentBP: payload.currentBP,
+            language: payload.language,
+            subjectId: payload.subjectId,
+            careContext: payload.careContext
+          });
+          return { data: sarvamResult } as ApiResponse<any>;
+        } catch {
+          // Fall through to Gemini if Sarvam key isn't set
+        }
+      }
       try {
         const geminiResult = await askGeminiDirect({
           query: payload.query,
           patientName: payload.patientName,
           currentBP: payload.currentBP,
+          language: payload.language,
           subjectId: payload.subjectId,
           careContext: payload.careContext
         });

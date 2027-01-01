@@ -25,7 +25,7 @@ export const signUpSchema = z
       .email('Please enter a valid email address'),
     password: strongPasswordSchema,
     confirmPassword: z.string().min(8, 'Please confirm your password'),
-    role: z.enum(['coordinator', 'parent'], {
+    role: z.enum(['coordinator', 'parent', 'caregiver'], {
       errorMap: () => ({ message: 'Please select a role' })
     }),
     city: z.string().trim().min(2, 'City is required'),

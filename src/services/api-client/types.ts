@@ -136,7 +136,9 @@ export interface CareTaskResponse {
 export interface ConsentScope {
   vitals?: boolean;
   medications?: boolean;
+  labs?: boolean;
   documents?: boolean;
+  wearables?: boolean;
   ai_insights?: boolean;
   messaging?: boolean;
   appointments?: boolean;

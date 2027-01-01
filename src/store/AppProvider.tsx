@@ -30,11 +30,24 @@ import {
   MedicalProfile,
   MedicalRecordInput,
   MEDICAL_RECORD_CATEGORY,
-  createEmptyMedicalProfile
+  createEmptyMedicalProfile,
+  ConsentCategory,
+  ConsentScopesMap,
+  MemberConsentGrant,
+  ConsentAuditEntry
 } from '../types';
+import {
+  expireStaleConsents,
+  hasConsentScope,
+  loadConsentState,
+  onConsentCacheInvalidated,
+  revokeMemberConsent as revokeMemberConsentInService,
+  saveConsentState,
+  upsertMemberConsent
+} from '../services/ConsentService';
 import { apiClient } from '../services/api-client/client';
 import { CONFIG } from '../constants/config';
-import { ANJALI_USER_ID, RAMESH_USER_ID } from './AuthProvider';
+import { ANJALI_USER_ID, PRIYA_USER_ID, RAMESH_USER_ID } from './AuthProvider';
 import { validateBloodPressure, validateGlucose } from '../utils/vitalsValidation';
 import {
   INITIAL_PEOPLE,
@@ -233,12 +246,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     user &&
     (user.id === ANJALI_USER_ID ||
       user.id === RAMESH_USER_ID ||
+      user.id === PRIYA_USER_ID ||
       user.email?.toLowerCase() === 'anjali@kinguardian.com' ||
-      user.email?.toLowerCase() === 'ramesh@kinguardian.com')
+      user.email?.toLowerCase() === 'ramesh@kinguardian.com' ||
+      user.email?.toLowerCase() === 'priya@kinguardian.com')
   );
 
   const [currentUser, setCurrentUser] = useState<DemoUser>(DEMO_USERS[0]);
   const [consentApproved, setConsentApproved] = useState<boolean>(true);
+  const [memberConsents, setMemberConsents] = useState<MemberConsentGrant[]>([]);
+  const [consentAuditLog, setConsentAuditLog] = useState<readonly ConsentAuditEntry[]>(
+    Object.freeze([])
+  );
+  const [consentCacheVersion, setConsentCacheVersion] = useState<number>(0);
   const [currentScenario, setCurrentScenario] = useState<
     | 'normal'
     | 'medication-missed'
@@ -2165,6 +2185,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Walkthrough simulation reset.');
   };
 
+  // Hydrate & expire stale granular consents for current family/user
+  useEffect(() => {
+    let active = true;
+    const scopeKey = activeFamilyId || user?.id || 'default';
+    loadConsentState(scopeKey).then(async ({ grants, auditLog }) => {
+      if (!active) return;
+      const expiredRes = expireStaleConsents(
+        grants,
+        auditLog,
+        user?.id || 'system',
+        user?.name || 'System'
+      );
+      setMemberConsents(expiredRes.grants);
+      setConsentAuditLog(expiredRes.auditLog);
+      if (expiredRes.expiredGrantIds.length > 0) {
+        await saveConsentState(scopeKey, expiredRes.grants, expiredRes.auditLog);
+        setConsentCacheVersion((v) => v + 1);
+      }
+    });
+    const unsubscribe = onConsentCacheInvalidated(() => {
+      if (active) {
+        setConsentCacheVersion((v) => v + 1);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [activeFamilyId, user?.id, user?.name]);
+
+  const grantOrUpdateMemberConsent = async (params: {
+    granteeId: string;
+    granteeName: string;
+    granteeRole: string;
+    scopes: ConsentScopesMap;
+    expiresInSeconds?: number | null;
+  }) => {
+    const scopeKey = activeFamilyId || user?.id || 'default';
+    const subjectId = primaryParent?.backendSubjectId || primaryParent?.id || user?.id || RAMESH_USER_ID;
+    const familyId = activeFamilyId || 'kinguardian-family-01';
+    const res = await upsertMemberConsent(memberConsents, consentAuditLog, {
+      familyId,
+      subjectId,
+      actorId: user?.id || RAMESH_USER_ID,
+      actorName: user?.name || primaryParentName,
+      granteeId: params.granteeId,
+      granteeName: params.granteeName,
+      granteeRole: params.granteeRole,
+      scopes: params.scopes,
+      expiresInSeconds: params.expiresInSeconds
+    });
+    setMemberConsents(res.grants);
+    setConsentAuditLog(res.auditLog);
+    setConsentApproved(res.grants.some((g) => g.status === 'active'));
+    setConsentCacheVersion((v) => v + 1);
+    await saveConsentState(scopeKey, res.grants, res.auditLog);
+  };
+
+  const revokeMemberConsent = async (granteeId: string, granteeName: string, reason?: string) => {
+    const scopeKey = activeFamilyId || user?.id || 'default';
+    const subjectId = primaryParent?.backendSubjectId || primaryParent?.id || user?.id || RAMESH_USER_ID;
+    const familyId = activeFamilyId || 'kinguardian-family-01';
+    const res = await revokeMemberConsentInService(memberConsents, consentAuditLog, {
+      familyId,
+      subjectId,
+      actorId: user?.id || RAMESH_USER_ID,
+      actorName: user?.name || primaryParentName,
+      granteeId,
+      granteeName,
+      reason
+    });
+    setMemberConsents(res.grants);
+    setConsentAuditLog(res.auditLog);
+    setConsentApproved(res.grants.some((g) => g.status === 'active'));
+    setConsentCacheVersion((v) => v + 1);
+    await saveConsentState(scopeKey, res.grants, res.auditLog);
+  };
+
+  const hasConsentFor = (category: ConsentCategory, granteeId?: string): boolean => {
+    if (!consentApproved && memberConsents.length === 0) {
+      return false;
+    }
+    const targetGrantee = granteeId || user?.id || ANJALI_USER_ID;
+    return hasConsentScope(memberConsents, targetGrantee, category, Date.now(), consentApproved);
+  };
+
   const handleAdvanceLoop = () => {
     const nextStep = currentLoopStep === 7 ? 0 : currentLoopStep + 1;
     setCurrentLoopStep(nextStep);
@@ -2657,6 +2763,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         `@kinguardian_${user?.id || 'guest'}_onboarding_loc`,
         JSON.stringify({ userLoc: config.userLoc, parentLoc: config.parentLoc })
       );
+      if (!isDemoAccount && config.userLoc && auth?.updateProfile) {
+        const locMap: Record<string, { city: string; country: string }> = {
+          UK: { city: user?.city || 'London', country: 'United Kingdom' },
+          UAE: { city: user?.city || 'Dubai', country: 'United Arab Emirates' },
+          USA: { city: user?.city || 'New York', country: 'United States' },
+          Singapore: { city: user?.city || 'Singapore', country: 'Singapore' },
+          Canada: { city: user?.city || 'Toronto', country: 'Canada' }
+        };
+        const mapped = locMap[config.userLoc];
+        if (mapped && (!user?.country || user.country !== mapped.country)) {
+          await auth.updateProfile({
+            city: user?.city || mapped.city,
+            country: mapped.country
+          });
+        }
+      }
     } catch {
       // Offline fallback preserved
     }
@@ -2831,6 +2953,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         handleResetLoop,
         consentApproved,
         setConsentApproved,
+        memberConsents,
+        consentAuditLog,
+        consentCacheVersion,
+        grantOrUpdateMemberConsent,
+        revokeMemberConsent,
+        hasConsentFor,
         currentScenario,
         switchScenario,
         sendCheckInRequest,

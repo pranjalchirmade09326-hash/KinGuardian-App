@@ -3,7 +3,6 @@ import { View, Text, TouchableOpacity, ScrollView, TextInput } from 'react-nativ
 import { AppContext } from '../store/AppContext';
 import {
   ShieldCheck,
-  Heart,
   Compass,
   Smartphone,
   CheckCircle2,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react-native';
 import { WhatsAppButton } from './ui/WhatsAppButton';
 import { WhatsAppTemplates } from '../utils/whatsapp';
+import { KinGuardianLogo } from './KinGuardianLogo';
 
 interface OnboardingScreenProps {
   onComplete: (config: {
@@ -137,9 +137,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
           {/* STEP 1: Welcome */}
           {step === 1 && (
             <View className="space-y-4 items-center w-full py-4">
-              <View className="w-14 h-14 rounded-full bg-[#eff6ff] items-center justify-center shadow-xs">
-                <Heart size={28} color="#007aff" fill="#007aff" />
-              </View>
+              <KinGuardianLogo size={56} borderRadius={16} />
               <Text className="text-2xl font-bold text-neutral-900 tracking-tight text-center">
                 KinGuardian
               </Text>

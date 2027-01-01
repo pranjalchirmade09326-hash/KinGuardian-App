@@ -1,7 +1,10 @@
 import React, { useState, useContext } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator, Modal } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, Modal, ScrollView } from 'react-native';
 import { X, Volume2, ArrowRight } from 'lucide-react-native';
 import { AppContext } from '../store/AppContext';
+import { PARENT_LANGUAGES, ParentLanguageCode } from '../i18n/parentLanguages';
+import { getLanguage } from '../i18n';
+import { fileNestClient } from '../services/filenest/fileNestClient';
 
 interface ParentVoiceModalProps {
   isOpen: boolean;
@@ -9,56 +12,117 @@ interface ParentVoiceModalProps {
   onConfirmTimeline: (msg: string) => void;
 }
 
+const REGIONAL_REPLIES: Record<
+  ParentLanguageCode,
+  { appointment: string; medicine: string; noteSent: string }
+> = {
+  en: {
+    appointment: 'Your next doctor appointment is tomorrow at 10:30 AM IST.',
+    medicine: 'Yes, your morning medicine is logged. Next dose is scheduled for 8:00 PM IST.',
+    noteSent: 'I have uploaded your voice note and updated your family.'
+  },
+  hi: {
+    appointment: 'आपकी अगली डॉक्टर अपॉइंटमेंट कल सुबह 10:30 बजे (IST) है।',
+    medicine: 'हाँ, आपकी सुबह की दवाई दर्ज हो गई है। अगली खुराक रात 8:00 बजे है।',
+    noteSent: 'आपका वॉइस नोट सुरक्षित अपलोड हो गया है और परिवार को सूचित कर दिया गया है।'
+  },
+  ta: {
+    appointment: 'உங்கள் அடுத்த மருத்துவர் சந்திப்பு நாளை காலை 10:30 மணிக்கு (IST) உள்ளது.',
+    medicine: 'ஆம், உங்கள் காலை மருந்து பதிவாகியுள்ளது. அடுத்த வேளை இரவு 8:00 மணிக்கு.',
+    noteSent: 'உங்கள் குரல் பதிவு பதிவேற்றப்பட்டு குடும்பத்தினருக்கு தெரிவிக்கப்பட்டது.'
+  },
+  te: {
+    appointment: 'మీ తదుపరి డాక్టర్ అపాయింట్‌మెంట్ రేపు ఉదయం 10:30 గంటలకు (IST) ఉంది.',
+    medicine: 'అవును, మీ ఉదయం మందు నమోదైంది. తదుపరి డోస్ రాత్రి 8:00 గంటలకు.',
+    noteSent: 'మీ వాయిస్ నోట్ అప్‌లోడ్ చేయబడింది మరియు కుటుంబానికి తెలియజేయబడింది.'
+  },
+  kn: {
+    appointment: 'ನಿಮ್ಮ ಮುಂದಿನ ವೈದ್ಯರ ಭೇಟಿ ನಾಳೆ ಬೆಳಿಗ್ಗೆ 10:30 ಕ್ಕೆ (IST) ಇದೆ.',
+    medicine: 'ಹೌದು, ನಿಮ್ಮ ಬೆಳಗಿನ ಔಷಧಿ ದಾಖಲಾಗಿದೆ. ಮುಂದಿನ ಡೋಸ್ ರಾತ್ರಿ 8:00 ಕ್ಕೆ.',
+    noteSent: 'ನಿಮ್ಮ ಧ್ವನಿ ಟಿಪ್ಪಣಿ ಅಪ್‌ಲೋಡ್ ಆಗಿದೆ ಮತ್ತು ಕುಟುಂಬಕ್ಕೆ ತಿಳಿಸಲಾಗಿದೆ.'
+  },
+  mr: {
+    appointment: 'तुमची पुढची डॉक्टरांची भेट उद्या सकाळी 10:30 वाजता (IST) आहे.',
+    medicine: 'हो, तुमची सकाळची औषधे नोंदवली आहेत. पुढील डोस रात्री 8:00 वाजता आहे.',
+    noteSent: 'तुमची व्हॉइस नोट अपलोड झाली असून कुटुंबाला कळवले आहे.'
+  },
+  bn: {
+    appointment: 'আপনার পরবর্তী ডাক্তারের অ্যাপয়েন্টমেন্ট আগামীকাল সকাল ১০:৩০ টায় (IST)।',
+    medicine: 'হ্যাঁ, আপনার সকালের ওষুধ নথিভুক্ত হয়েছে। পরবর্তী ডোজ রাত ৮:০০ টায়।',
+    noteSent: 'আপনার ভয়েস নোট আপলোড হয়েছে এবং পরিবারকে জানানো হয়েছে।'
+  }
+};
+
 export const ParentVoiceModal: React.FC<ParentVoiceModalProps> = ({
   isOpen,
   onClose,
   onConfirmTimeline
 }) => {
   const context = useContext(AppContext);
-  const parentName = context?.primaryParentName || 'Dad';
+  const parentName = context?.primaryParentName || 'Parent';
   const coordName = context?.coordinatorName?.split(' ')[0] || 'Coordinator';
 
-  const [stage, setStage] = useState<'idle' | 'listening' | 'processing' | 'answering'>('idle');
+  const [language, setLanguage] = useState<ParentLanguageCode>(
+    () => (getLanguage() as ParentLanguageCode) || 'en'
+  );
+  const [stage, setStage] = useState<
+    'idle' | 'listening' | 'uploading' | 'processing' | 'answering'
+  >('idle');
   const [spokenQuery, setSpokenQuery] = useState('');
   const [aiReply, setAiReply] = useState('');
+  const [voiceFileRef, setVoiceFileRef] = useState<string | null>(null);
+
+  const regional = REGIONAL_REPLIES[language] || REGIONAL_REPLIES.en;
 
   const presetQueries = [
     {
       text: 'When is my next doctor appointment?',
-      reply: `${parentName}, your next appointment with Dr. Sharma at Apollo Chennai is tomorrow morning at 10:30 AM IST. Suresh will accompany you.`
+      reply: `${parentName}: ${regional.appointment}`
     },
     {
       text: 'Did I take my morning medicines today?',
-      reply:
-        'Yes, you took your Amlodipine 5mg at 8:15 AM IST. Your evening Atorvastatin is scheduled for 8:00 PM IST.'
+      reply: regional.medicine
     },
     {
       text: `Send a note to ${coordName} that I had buttermilk and feel good.`,
-      reply: `I have shared that message with ${coordName}. She will see it on her dashboard in London instantly.`
+      reply: regional.noteSent
     }
   ];
 
-  const handleTriggerSpeech = (queryText: string) => {
+  const handleTriggerSpeech = async (queryText: string) => {
     setSpokenQuery(queryText);
+    setVoiceFileRef(null);
     setStage('listening');
 
-    setTimeout(() => {
-      setStage('processing');
+    setTimeout(async () => {
+      setStage('uploading');
+      const fileName = `voice-note-${Date.now()}.m4a`;
+      try {
+        const uploaded = await fileNestClient.uploadFile({
+          filename: fileName,
+          content_type: 'audio/mp4',
+          size_bytes: 24576,
+          tags: ['voice_note', language],
+          metadata: { subjectId: context?.currentPersonId || 'parent', language }
+        });
+        setVoiceFileRef(uploaded?.id ? `filenest://${uploaded.id}` : `filenest://local/${fileName}`);
+      } catch {
+        setVoiceFileRef(`filenest://local/${fileName}`);
+      }
 
+      setStage('processing');
       setTimeout(() => {
         const match = presetQueries.find((q) => q.text === queryText);
-        setAiReply(
-          match
-            ? match.reply
-            : `I am connected to your doctor records. How can I help you, ${parentName} sir?`
-        );
+        setAiReply(match ? match.reply : `${parentName}: ${regional.noteSent}`);
         setStage('answering');
 
         if (queryText.includes('Send a note') || queryText.includes('buttermilk')) {
-          onConfirmTimeline(`${parentName} logged check-in: Had buttermilk and feels good.`);
+          onConfirmTimeline(
+            `${parentName} logged voice check-in (${language.toUpperCase()}): "${queryText}"`
+          );
         }
-      }, 1500);
-    }, 2000);
+      }, 800);
+    }, 900);
   };
 
   return (
@@ -86,6 +150,31 @@ export const ParentVoiceModal: React.FC<ParentVoiceModalProps> = ({
               <X size={16} color="#ffffff" />
             </TouchableOpacity>
           </View>
+
+          {/* Indian-Language Selector (US-073) */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 6 }}
+            className="w-full"
+          >
+            {PARENT_LANGUAGES.map((lang) => {
+              const active = language === lang.code;
+              return (
+                <TouchableOpacity
+                  key={lang.code}
+                  onPress={() => setLanguage(lang.code)}
+                  className={`px-3 py-1.5 rounded-full border ${
+                    active ? 'bg-[#3b82f6] border-[#3b82f6]' : 'bg-slate-800 border-slate-700'
+                  }`}
+                >
+                  <Text className={`text-[10px] font-bold ${active ? 'text-white' : 'text-slate-300'}`}>
+                    {lang.nativeLabel}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
 
           {/* Dynamic display */}
           <View className="w-full min-h-[140px] items-center justify-center text-center px-4 py-2">
@@ -117,11 +206,20 @@ export const ParentVoiceModal: React.FC<ParentVoiceModalProps> = ({
               </View>
             )}
 
+            {stage === 'uploading' && (
+              <View className="space-y-2 items-center">
+                <ActivityIndicator size="small" color="#3b82f6" />
+                <Text className="text-xs font-bold text-slate-300">
+                  Uploading audio to FileNest &amp; queuing async transcription...
+                </Text>
+              </View>
+            )}
+
             {stage === 'processing' && (
               <View className="space-y-2 items-center">
                 <ActivityIndicator size="small" color="#3b82f6" />
                 <Text className="text-xs font-bold text-slate-400">
-                  Analyzing clinical record syncs...
+                  Transcribing &amp; preparing {language.toUpperCase()} response...
                 </Text>
               </View>
             )}
@@ -131,14 +229,14 @@ export const ParentVoiceModal: React.FC<ParentVoiceModalProps> = ({
                 <View className="flex-row items-center gap-1.5">
                   <Volume2 size={14} color="#3b82f6" />
                   <Text className="text-[9px] font-black text-[#3b82f6] uppercase tracking-wider">
-                    AI Speech Output
+                    AI Speech Output ({language.toUpperCase()})
                   </Text>
                 </View>
                 <Text className="text-sm font-semibold text-slate-100 leading-relaxed">
                   {aiReply}
                 </Text>
                 <Text className="text-[8px] text-slate-500 font-bold uppercase mt-1">
-                  Audio read-out active
+                  {voiceFileRef ? `Audio stored: ${voiceFileRef}` : 'Audio read-out active'}
                 </Text>
               </View>
             )}

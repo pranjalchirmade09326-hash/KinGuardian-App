@@ -15,6 +15,7 @@ import { openWhatsApp } from '../../src/utils/whatsapp';
 import { ParentBottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
+import { FeedbackTrackerCard } from '../../src/components/FeedbackTrackerCard';
 import { useRouter } from 'expo-router';
 import {
   User,
@@ -33,6 +34,12 @@ import {
 import { useAuth } from '../../src/hooks/useAuth';
 import { getLanguage, setLanguage } from '../../src/i18n';
 import { apiClient } from '../../src/services/api-client/client';
+import {
+  CONSENT_CATEGORIES,
+  ConsentCategory,
+  createDefaultConsentScopes
+} from '../../src/types/consent';
+import { ANJALI_USER_ID } from '../../src/store/AuthProvider';
 
 export default function ParentProfileRoute() {
   const context = useContext(AppContext);
@@ -48,8 +55,7 @@ export default function ParentProfileRoute() {
   const [joiningFamily, setJoiningFamily] = useState<boolean>(false);
   const [selectedLang, setSelectedLang] = useState<string>(getLanguage());
   const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [scopeMedsEnabled, setScopeMedsEnabled] = useState<boolean>(false);
-  const [scopeDocsEnabled, setScopeDocsEnabled] = useState<boolean>(false);
+  const [selectedGranteeId, setSelectedGranteeId] = useState<string>(ANJALI_USER_ID);
   const [consentExpirySecs, setConsentExpirySecs] = useState<number | null>(null);
 
   // Parent profile form fields
@@ -311,47 +317,33 @@ export default function ParentProfileRoute() {
                 </View>
 
                 {/* Explicit Toggle */}
+                {/* Master Sharing Toggle */}
                 <View className="border border-neutral-100 bg-neutral-50 rounded-2xl p-4.5 flex-row justify-between items-center">
                   <View className="flex-1 pr-4 space-y-1">
                     <Text className="text-sm font-bold text-neutral-800">Consent Status</Text>
                     <Text className="text-xs text-neutral-400 font-semibold leading-snug">
-                      I consent to sharing my daily vitals and check-in logs with my Care circle
+                      I consent to sharing my health &amp; care data with selected family members
                     </Text>
                   </View>
                   <Switch
                     value={context.consentApproved}
-                    onValueChange={(val) => {
+                    onValueChange={async (val) => {
                       context.setConsentApproved(val);
-                      import('../../src/services/api-client/client')
-                        .then(({ apiClient }) => {
-                          const targetSubjectId =
-                            user?.id || '22222222-2222-4222-8222-222222222222';
-                          if (val) {
-                            return apiClient.consents.grant({
-                              family_id: 'kinguardian-family-01',
-                              subject_id: targetSubjectId,
-                              grantee_profile_id:
-                                user?.id || '11111111-1111-4111-8111-111111111111',
-                              scope: {
-                                vitals: true,
-                                medications: true,
-                                documents: true,
-                                ai_insights: true,
-                                appointments: true
-                              }
-                            });
+                      if (!val) {
+                        for (const g of context.memberConsents) {
+                          if (g.status === 'active') {
+                            await context.revokeMemberConsent(
+                              g.granteeId,
+                              g.granteeName,
+                              'Paused all sharing'
+                            );
                           }
-                          return apiClient.consents.list(targetSubjectId).then((res: any) => {
-                            const active = res?.data?.find((c: any) => c.status === 'active');
-                            if (active?.id) return apiClient.consents.revoke(active.id);
-                            return null;
-                          });
-                        })
-                        .catch(() => {});
+                        }
+                      }
                       context.showToast(
                         val
-                          ? 'Sharing permissions granted & synced.'
-                          : 'Sharing paused. Telemetry sync is blocked.'
+                          ? 'Sharing enabled. Configure per-member scopes below.'
+                          : 'All sharing paused & cached projections invalidated.'
                       );
                     }}
                     trackColor={{ false: '#d1d1d6', true: '#34c759' }}
@@ -359,239 +351,287 @@ export default function ParentProfileRoute() {
                   />
                 </View>
 
-                {/* Granular Scope Matrix (FAM-005) */}
-                {context.consentApproved && (
-                  <View className="border border-neutral-100 bg-white rounded-2xl p-4 space-y-3">
-                    <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">
-                      Granted Data Scopes
-                    </Text>
+                {/* Per-Member Granular Scope Matrix (FR-CON-001..006) */}
+                {(() => {
+                  const granteeMembers = [
+                    {
+                      id: ANJALI_USER_ID,
+                      name: `${context.coordinatorName}`,
+                      role: 'Primary Coordinator'
+                    },
+                    ...(context.isDemoAccount
+                      ? [
+                          {
+                            id: '33333333-3333-4333-8333-333333333333',
+                            name: 'Rahul Sharma',
+                            role: 'Sibling Coordinator'
+                          }
+                        ]
+                      : []),
+                    ...(context.emergencyContacts || []).map((c) => ({
+                      id: c.id,
+                      name: c.name,
+                      role: c.relationship || 'Caregiver'
+                    }))
+                  ];
+                  const activeGrantee =
+                    granteeMembers.find((m) => m.id === selectedGranteeId) || granteeMembers[0];
+                  const existingGrant = context.memberConsents.find(
+                    (g) => g.granteeId === activeGrantee.id
+                  );
+                  const currentScopes =
+                    existingGrant?.scopes || createDefaultConsentScopes(context.consentApproved);
+                  const grantStatus = existingGrant?.status || (context.consentApproved ? 'active' : 'revoked');
 
-                    <View className="flex-row justify-between items-center">
-                      <View className="flex-1 pr-3">
-                        <Text className="text-xs font-bold text-neutral-800">
-                          Summary &amp; Vitals
+                  const categoryLabels: Record<
+                    ConsentCategory,
+                    { title: string; desc: string }
+                  > = {
+                    vitals: {
+                      title: 'Vitals & Check-ins',
+                      desc: 'Blood pressure, glucose & daily wellbeing check-ins'
+                    },
+                    medications: {
+                      title: 'Medications',
+                      desc: 'Medication schedule & dose confirmation logs'
+                    },
+                    labs: {
+                      title: 'Labs & Diagnostics',
+                      desc: 'Lab panels, HbA1c & diagnostic observations'
+                    },
+                    documents: {
+                      title: 'Clinical Documents',
+                      desc: 'Uploaded prescriptions & medical reports'
+                    },
+                    wearables: {
+                      title: 'Wearables Telemetry',
+                      desc: 'Independent scope for Apple Health, Garmin, Fitbit & Oura'
+                    }
+                  };
+
+                  return (
+                    <View className="border border-neutral-100 bg-white rounded-2xl p-4 space-y-3.5">
+                      <View className="flex-row items-center justify-between">
+                        <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">
+                          Per-Member Permissions
                         </Text>
-                        <Text className="text-[10px] text-neutral-400">
-                          Daily BP, steps &amp; wellbeing summary
-                        </Text>
+                        <View
+                          className={`px-2.5 py-0.5 rounded-full ${
+                            grantStatus === 'active'
+                              ? 'bg-emerald-50'
+                              : grantStatus === 'expired'
+                                ? 'bg-amber-50'
+                                : 'bg-red-50'
+                          }`}
+                        >
+                          <Text
+                            className={`text-[9px] font-bold uppercase ${
+                              grantStatus === 'active'
+                                ? 'text-[#34c759]'
+                                : grantStatus === 'expired'
+                                  ? 'text-[#ff9500]'
+                                  : 'text-[#ff3b30]'
+                            }`}
+                          >
+                            {grantStatus}
+                            {existingGrant ? ` · v${existingGrant.version}` : ''}
+                          </Text>
+                        </View>
                       </View>
-                      <Text className="text-[10px] font-bold text-[#34c759] uppercase">Active</Text>
-                    </View>
 
-                    <View className="flex-row justify-between items-center border-t border-neutral-100 pt-2.5">
-                      <View className="flex-1 pr-3">
-                        <Text className="text-xs font-bold text-neutral-800">
-                          Medications Adherence
-                        </Text>
-                        <Text className="text-[10px] text-neutral-400">
-                          Include dose logs with summary
-                        </Text>
-                      </View>
-                      <Switch
-                        value={scopeMedsEnabled}
-                        onValueChange={(nextMed) => {
-                          setScopeMedsEnabled(nextMed);
-                          import('../../src/services/api-client/client')
-                            .then(({ apiClient }) =>
-                              apiClient.consents.grant({
-                                family_id: 'kinguardian-family-01',
-                                subject_id: user?.id || '22222222-2222-4222-8222-222222222222',
-                                grantee_profile_id: '11111111-1111-4111-8111-111111111111',
-                                scope: {
-                                  vitals: true,
-                                  medications: nextMed,
-                                  documents: scopeDocsEnabled,
-                                  ai_insights: true,
-                                  appointments: false
-                                }
-                              })
-                            )
-                            .catch(() => {});
-                          context.showToast(
-                            nextMed
-                              ? 'Scope updated: Summary + Medications (Documents remain hidden).'
-                              : 'Scope updated: Summary only.'
-                          );
-                        }}
-                        trackColor={{ false: '#d1d1d6', true: '#34c759' }}
-                        thumbColor="#ffffff"
-                      />
-                    </View>
-
-                    <View className="flex-row justify-between items-center border-t border-neutral-100 pt-2.5">
-                      <View className="flex-1 pr-3">
-                        <Text className="text-xs font-bold text-neutral-800">
-                          Clinical Documents
-                        </Text>
-                        <Text className="text-[10px] text-neutral-400">
-                          {scopeDocsEnabled ? 'Shared with coordinator' : 'Hidden from coordinator'}
-                        </Text>
-                      </View>
-                      <Switch
-                        value={scopeDocsEnabled}
-                        onValueChange={(nextDocs) => {
-                          setScopeDocsEnabled(nextDocs);
-                          import('../../src/services/api-client/client')
-                            .then(({ apiClient }) =>
-                              apiClient.consents.grant({
-                                family_id: 'kinguardian-family-01',
-                                subject_id: user?.id || '22222222-2222-4222-8222-222222222222',
-                                grantee_profile_id: '11111111-1111-4111-8111-111111111111',
-                                scope: {
-                                  vitals: true,
-                                  medications: scopeMedsEnabled,
-                                  documents: nextDocs,
-                                  ai_insights: true,
-                                  appointments: false
-                                },
-                                expires_in_seconds: consentExpirySecs
-                              })
-                            )
-                            .catch(() => {});
-                          context.showToast(
-                            nextDocs
-                              ? 'Scope updated: Documents shared.'
-                              : 'Scope updated: Documents hidden.'
-                          );
-                        }}
-                        trackColor={{ false: '#d1d1d6', true: '#34c759' }}
-                        thumbColor="#ffffff"
-                      />
-                    </View>
-
-                    {/* Consent Expiry Selector (FAM-006) */}
-                    <View className="border-t border-neutral-100 pt-3 space-y-2">
-                      <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">
-                        Consent Expiry Window
-                      </Text>
-                      <View className="flex-row gap-2">
-                        {[
-                          { label: 'No Expiry', secs: null },
-                          { label: '24 Hours', secs: 86400 },
-                          { label: '7 Days', secs: 604800 }
-                        ].map((opt) => {
-                          const active = consentExpirySecs === opt.secs;
+                      {/* Member Selector Pills */}
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 8 }}
+                      >
+                        {granteeMembers.map((m) => {
+                          const isSelected = m.id === activeGrantee.id;
                           return (
                             <TouchableOpacity
-                              key={opt.label}
-                              onPress={() => {
-                                setConsentExpirySecs(opt.secs);
-                                import('../../src/services/api-client/client')
-                                  .then(({ apiClient }) =>
-                                    apiClient.consents.grant({
-                                      family_id: 'kinguardian-family-01',
-                                      subject_id:
-                                        user?.id || '22222222-2222-4222-8222-222222222222',
-                                      grantee_profile_id: '11111111-1111-4111-8111-111111111111',
-                                      scope: {
-                                        vitals: true,
-                                        medications: scopeMedsEnabled,
-                                        documents: scopeDocsEnabled,
-                                        ai_insights: true,
-                                        appointments: false
-                                      },
-                                      expires_in_seconds: opt.secs
-                                    })
-                                  )
-                                  .catch(() => {});
-                                context.showToast(`Consent expiry set: ${opt.label}`);
-                              }}
-                              className={`flex-1 py-2 rounded-xl items-center border ${
-                                active
+                              key={m.id}
+                              onPress={() => setSelectedGranteeId(m.id)}
+                              className={`px-3 py-2 rounded-xl border ${
+                                isSelected
                                   ? 'bg-[#007aff] border-[#007aff]'
                                   : 'bg-neutral-50 border-neutral-200'
                               }`}
                             >
                               <Text
-                                className={`text-[10px] font-bold ${
-                                  active ? 'text-white' : 'text-neutral-700'
+                                className={`text-xs font-bold ${
+                                  isSelected ? 'text-white' : 'text-neutral-800'
                                 }`}
                               >
-                                {opt.label}
+                                {m.name}
+                              </Text>
+                              <Text
+                                className={`text-[9px] font-semibold ${
+                                  isSelected ? 'text-blue-100' : 'text-neutral-400'
+                                }`}
+                              >
+                                {m.role}
                               </Text>
                             </TouchableOpacity>
                           );
                         })}
-                      </View>
-                    </View>
-                  </View>
-                )}
+                      </ScrollView>
 
-                {/* Access Levels Matrix */}
-                <View className="space-y-3 pt-2">
+                      {existingGrant?.expiresAt && grantStatus === 'active' && (
+                        <Text className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-3 py-1.5 rounded-lg">
+                          Expires: {new Date(existingGrant.expiresAt).toLocaleString()}
+                        </Text>
+                      )}
+
+                      {/* 5 Granular Category Switches */}
+                      {CONSENT_CATEGORIES.map((category, idx) => {
+                        const meta = categoryLabels[category];
+                        const enabled = grantStatus === 'active' && Boolean(currentScopes[category]);
+                        return (
+                          <View
+                            key={category}
+                            className={`flex-row justify-between items-center ${
+                              idx > 0 ? 'border-t border-neutral-100 pt-2.5' : ''
+                            }`}
+                          >
+                            <View className="flex-1 pr-3">
+                              <Text className="text-xs font-bold text-neutral-800">
+                                {meta.title}
+                              </Text>
+                              <Text className="text-[10px] text-neutral-400">{meta.desc}</Text>
+                            </View>
+                            <Switch
+                              value={enabled}
+                              onValueChange={async (nextVal) => {
+                                const nextScopes = {
+                                  ...currentScopes,
+                                  [category]: nextVal
+                                };
+                                await context.grantOrUpdateMemberConsent({
+                                  granteeId: activeGrantee.id,
+                                  granteeName: activeGrantee.name,
+                                  granteeRole: activeGrantee.role,
+                                  scopes: nextScopes,
+                                  expiresInSeconds: consentExpirySecs
+                                });
+                                context.showToast(
+                                  `${activeGrantee.name}: ${meta.title} ${nextVal ? 'granted' : 'revoked'}.`
+                                );
+                              }}
+                              trackColor={{ false: '#d1d1d6', true: '#34c759' }}
+                              thumbColor="#ffffff"
+                            />
+                          </View>
+                        );
+                      })}
+
+                      {/* Consent Expiry Window Selector (FR-CON-002) */}
+                      <View className="border-t border-neutral-100 pt-3 space-y-2">
+                        <Text className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">
+                          Expiry Window for {activeGrantee.name}
+                        </Text>
+                        <View className="flex-row gap-1.5">
+                          {[
+                            { label: 'No Expiry', secs: null },
+                            { label: '24 Hours', secs: 86400 },
+                            { label: '7 Days', secs: 604800 },
+                            { label: '30 Days', secs: 2592000 }
+                          ].map((opt) => {
+                            const active = consentExpirySecs === opt.secs;
+                            return (
+                              <TouchableOpacity
+                                key={opt.label}
+                                onPress={async () => {
+                                  setConsentExpirySecs(opt.secs);
+                                  await context.grantOrUpdateMemberConsent({
+                                    granteeId: activeGrantee.id,
+                                    granteeName: activeGrantee.name,
+                                    granteeRole: activeGrantee.role,
+                                    scopes: currentScopes,
+                                    expiresInSeconds: opt.secs
+                                  });
+                                  context.showToast(
+                                    `Expiry for ${activeGrantee.name}: ${opt.label}`
+                                  );
+                                }}
+                                className={`flex-1 py-2 rounded-xl items-center border ${
+                                  active
+                                    ? 'bg-[#007aff] border-[#007aff]'
+                                    : 'bg-neutral-50 border-neutral-200'
+                                }`}
+                              >
+                                <Text
+                                  className={`text-[10px] font-bold ${
+                                    active ? 'text-white' : 'text-neutral-700'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+
+                      {/* Immediate Revoke Button (FR-CON-003 + Cache Invalidation) */}
+                      <TouchableOpacity
+                        onPress={async () => {
+                          await context.revokeMemberConsent(
+                            activeGrantee.id,
+                            activeGrantee.name,
+                            'Revoked by parent in Privacy Controls'
+                          );
+                          context.showToast(
+                            `Revoked all access for ${activeGrantee.name}. Cache invalidated.`
+                          );
+                        }}
+                        className="w-full bg-red-50 border border-red-200 py-2.5 rounded-xl items-center justify-center active:opacity-80"
+                      >
+                        <Text className="text-xs font-bold text-[#ff3b30]">
+                          Revoke All Access for {activeGrantee.name}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })()}
+
+                {/* Immutable Consent Audit Log (FR-CON-004) */}
+                <View className="space-y-2.5 pt-2">
                   <Text className="text-xs font-bold text-neutral-400 uppercase tracking-widest">
-                    Active Access List
+                    Immutable Consent Audit Log ({context.consentAuditLog.length})
                   </Text>
-
-                  {/* Coordinator */}
-                  <View className="bg-white border border-neutral-100 rounded-xl p-4 flex-row justify-between items-center">
-                    <View className="space-y-0.5">
-                      <Text className="text-xs font-bold text-neutral-800">
-                        {context.coordinatorName} (Coordinator)
-                      </Text>
-                      <Text className="text-[10px] text-neutral-400 font-semibold">
-                        Primary Coordinator
+                  {context.consentAuditLog.length === 0 ? (
+                    <View className="bg-neutral-50 border border-neutral-100 rounded-xl p-3.5">
+                      <Text className="text-[11px] text-neutral-500 font-medium">
+                        No consent changes recorded yet. Every grant, update, revocation, or expiry
+                        is permanently logged here.
                       </Text>
                     </View>
-                    <View className="bg-blue-50 px-3 py-1 rounded-full">
-                      <Text className="text-[10px] font-bold text-[#007aff] uppercase">
-                        Full Access
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Rahul */}
-                  <View className="bg-white border border-neutral-100 rounded-xl p-4 flex-row justify-between items-center">
-                    <View className="space-y-0.5">
-                      <Text className="text-xs font-bold text-neutral-800">Rahul (Son)</Text>
-                      <Text className="text-[10px] text-neutral-400 font-semibold">
-                        Sibling Coordinator · Dubai
-                      </Text>
-                    </View>
-                    <View className="bg-emerald-50 px-3 py-1 rounded-full border border-emerald-100">
-                      <Text className="text-[10px] font-bold text-[#34c759] uppercase">
-                        Health Summary
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Caregivers from emergencyContacts (or Priya in demo mode only) */}
-                  {(context.emergencyContacts || []).map((c) => (
-                    <View
-                      key={c.id}
-                      className="bg-white border border-neutral-100 rounded-xl p-4 flex-row justify-between items-center"
-                    >
-                      <View className="space-y-0.5">
-                        <Text className="text-xs font-bold text-neutral-800">
-                          {c.name} ({c.relationship || 'Caregiver'})
-                        </Text>
-                        <Text className="text-[10px] text-neutral-400 font-semibold">
-                          {c.phone || 'Emergency Contact'}
+                  ) : (
+                    context.consentAuditLog.slice(0, 8).map((entry) => (
+                      <View
+                        key={entry.id}
+                        className="bg-white border border-neutral-100 rounded-xl p-3 space-y-1"
+                      >
+                        <View className="flex-row justify-between items-center">
+                          <Text className="text-xs font-bold text-neutral-800">
+                            {entry.granteeName} ·{' '}
+                            <Text className="uppercase text-[#007aff]">
+                              {entry.action} (v{entry.version})
+                            </Text>
+                          </Text>
+                          <Text className="text-[9px] text-neutral-400 font-semibold">
+                            {new Date(entry.timestamp).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })}
+                          </Text>
+                        </View>
+                        <Text className="text-[10px] text-neutral-500">
+                          Actor: {entry.actorName}
+                          {entry.reason ? ` · ${entry.reason}` : ''}
                         </Text>
                       </View>
-                      <View className="bg-emerald-50 px-2.5 py-1 rounded-full">
-                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">
-                          Active
-                        </Text>
-                      </View>
-                    </View>
-                  ))}
-                  {context.isDemoAccount && (context.emergencyContacts || []).length === 0 && (
-                    <View className="bg-white border border-neutral-100 rounded-xl p-4 flex-row justify-between items-center">
-                      <View className="space-y-0.5">
-                        <Text className="text-xs font-bold text-neutral-800">
-                          Priya (Caregiver)
-                        </Text>
-                        <Text className="text-[10px] text-neutral-400 font-semibold">
-                          Care Companion · Bengaluru
-                        </Text>
-                      </View>
-                      <View className="bg-emerald-50 px-2.5 py-1 rounded-full">
-                        <Text className="text-[8px] font-bold text-[#34c759] uppercase">
-                          Active
-                        </Text>
-                      </View>
-                    </View>
+                    ))
                   )}
                 </View>
 
@@ -1110,6 +1150,8 @@ export default function ParentProfileRoute() {
                     For account or device help, email support@kinguardian.com.
                   </Text>
                 </View>
+
+                <FeedbackTrackerCard />
               </ScrollView>
             </View>
           </View>

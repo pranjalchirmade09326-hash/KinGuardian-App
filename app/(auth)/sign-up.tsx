@@ -76,6 +76,8 @@ export default function SignUpScreen() {
     if (result.success) {
       if (role === 'parent') {
         router.replace('/(parent)');
+      } else if (role === 'caregiver') {
+        router.replace('/(caregiver)');
       } else {
         router.replace({
           pathname: '/(auth)/welcome',
@@ -231,6 +233,24 @@ export default function SignUpScreen() {
                     <Text className="text-xs font-bold text-neutral-900">Parent</Text>
                     <Text className="text-[10px] text-neutral-400 mt-0.5 leading-snug">
                       Elderly parent living in India
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => setRole('caregiver')}
+                    className={`flex-1 p-3.5 rounded-2xl border ${
+                      role === 'caregiver'
+                        ? 'border-[#34c759] bg-emerald-50/40'
+                        : 'border-neutral-200 bg-neutral-50'
+                    }`}
+                  >
+                    <View className="flex-row justify-between items-center mb-1.5">
+                      <UserCheck size={18} color={role === 'caregiver' ? '#34c759' : '#8e8e93'} />
+                      {role === 'caregiver' && <CheckCircle2 size={16} color="#34c759" />}
+                    </View>
+                    <Text className="text-xs font-bold text-neutral-900">Caregiver</Text>
+                    <Text className="text-[10px] text-neutral-400 mt-0.5 leading-snug">
+                      Local caregiver / helper in India
                     </Text>
                   </TouchableOpacity>
                 </View>

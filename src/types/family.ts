@@ -6,6 +6,7 @@ export interface FamilyMember {
   city: string;
   country: string;
   timezone: string;
+  phone?: string;
   avatar?: string;
   wellbeingStatus: 'doing-well' | 'attention' | 'important' | 'offline';
   lastCheckIn?: string;

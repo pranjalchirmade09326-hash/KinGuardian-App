@@ -26,6 +26,13 @@ import {
 
 import { HealthRecordItem } from '../types';
 import { getLanguage, subscribeLanguage, t } from '../i18n';
+import {
+  PARENT_LANGUAGES,
+  PARENT_LANG_STORAGE_KEY,
+  PARENT_TRANSLATIONS,
+  ParentLanguageCode
+} from '../i18n/parentLanguages';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppContext } from '../store/AppContext';
 import { AuthContext } from '../store/AuthContext';
 import { RAMESH_USER_ID } from '../store/AuthProvider';
@@ -64,6 +71,24 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
   const [profileName, setProfileName] = useState<string | null>(null);
   const [profileCity, setProfileCity] = useState<string | null>(null);
   const [, setLangTick] = useState<string>(getLanguage());
+  const [parentLang, setParentLang] = useState<ParentLanguageCode>('en');
+
+  useEffect(() => {
+    AsyncStorage.getItem(PARENT_LANG_STORAGE_KEY)
+      .then((val) => {
+        if (val && val in PARENT_TRANSLATIONS) {
+          setParentLang(val as ParentLanguageCode);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSelectParentLang = (code: ParentLanguageCode) => {
+    setParentLang(code);
+    AsyncStorage.setItem(PARENT_LANG_STORAGE_KEY, code).catch(() => {});
+  };
+
+  const pStrings = PARENT_TRANSLATIONS[parentLang];
 
   useEffect(() => {
     return subscribeLanguage((lang) => setLangTick(lang));
@@ -237,6 +262,32 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
       </View>
 
       <View className="p-5 space-y-6">
+        {/* Regional Language Selector */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+        >
+          {PARENT_LANGUAGES.map((lang) => (
+            <TouchableOpacity
+              key={lang.code}
+              onPress={() => handleSelectParentLang(lang.code)}
+              className={`px-3.5 py-2 rounded-full border ${
+                parentLang === lang.code
+                  ? 'bg-[#d97706] border-[#d97706]'
+                  : 'bg-white border-neutral-200'
+              }`}
+            >
+              <Text
+                className={`text-xs font-bold ${
+                  parentLang === lang.code ? 'text-white' : 'text-neutral-700'
+                }`}
+              >
+                {lang.nativeLabel}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
         {context?.currentScenario === 'upcoming-appointment' && (
           <TouchableOpacity
             onPress={() => router.push('/appointments')}
@@ -265,13 +316,13 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
           {step === 1 && (
             <View className="space-y-4">
               <Text className="text-sm font-semibold text-neutral-500 text-center uppercase tracking-wider">
-                {t('parentHome.howAreYouFeeling')}
+                {pStrings.howFeeling}
               </Text>
               <View className="flex-row gap-3">
                 <TouchableOpacity
                   onPress={() => handleSelectFeeling('Good')}
                   accessibilityRole="button"
-                  accessibilityLabel={`Check in feeling ${t('parentHome.feelingGood')}`}
+                  accessibilityLabel={`Check in feeling ${pStrings.good}`}
                   className="flex-1 py-5 px-1.5 rounded-2xl items-center justify-center bg-emerald-50/60 border border-emerald-100 active:scale-95 min-h-[104px]"
                 >
                   <Text className="text-3xl">😊</Text>
@@ -279,14 +330,14 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
                     maxFontSizeMultiplier={1.5}
                     className="text-xs font-bold mt-2 text-neutral-800 text-center"
                   >
-                    {t('parentHome.feelingGood')}
+                    {pStrings.good}
                   </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={() => handleSelectFeeling('Tired')}
                   accessibilityRole="button"
-                  accessibilityLabel={`Check in feeling ${t('parentHome.feelingOkay')}`}
+                  accessibilityLabel={`Check in feeling ${pStrings.okay}`}
                   className="flex-1 py-5 px-1.5 rounded-2xl items-center justify-center bg-amber-50/60 border border-amber-100 active:scale-95 min-h-[104px]"
                 >
                   <Text className="text-3xl">😐</Text>
@@ -294,7 +345,7 @@ export const ParentModeDashboard: React.FC<ParentModeDashboardProps> = ({
                     maxFontSizeMultiplier={1.5}
                     className="text-xs font-bold mt-2 text-neutral-800 text-center"
                   >
-                    {t('parentHome.feelingOkay')}
+                    {pStrings.okay}
                   </Text>
                 </TouchableOpacity>
 

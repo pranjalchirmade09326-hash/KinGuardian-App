@@ -33,5 +33,9 @@ export default function IndexRoute() {
     return <Redirect href="/(parent)" />;
   }
 
+  if (user?.role === 'caregiver') {
+    return <Redirect href="/(caregiver)" />;
+  }
+
   return <Redirect href="/(coordinator)" />;
 }

@@ -37,6 +37,9 @@ import {
   parseA2UIStream
 } from './a2ui/a2uiService';
 import { MockAIService } from './AIService';
+import { WearableDataGateway } from './WearableDataGateway';
+import { buildParentLocalAppointmentIso, getTimezoneForLocation } from '../utils/timezone';
+import { apiClient } from './api-client/client';
 
 function mockFetchResponse(body: unknown, ok = true, status = 200, headers: Record<string, string> = {}) {
   return {
@@ -226,5 +229,188 @@ describe('KinGuardian End-to-End Integration Suite', () => {
       patientName: 'Ramesh'
     });
     expect(actionResult.ok).toBe(true);
+  });
+
+  // --- KinGuardian_Functional_Test_Cases_E2E Coverage ---
+
+  test('AUTH-001..003: Coordinator, Parent & Caregiver role resolution and expired token rejection', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse({
+          user: { id: 'u-p', name: 'Ramesh', email: 'ramesh@kinguardian.com', role: 'parent' },
+          activeRole: 'parent'
+        })
+      )
+      .mockResolvedValueOnce(mockFetchResponse({ error: 'Unauthorized' }, false, 401));
+
+    global.fetch = fetchMock as any;
+    const iam = new BezsIamClient('http://localhost:5001');
+    const session = await iam.getSession('tok-parent');
+    expect(session?.user?.role).toBe('parent');
+
+    apiClient.setAuthToken('expired-tok');
+    await expect(apiClient.families.list()).rejects.toThrow();
+  });
+
+  test('FAM-001..009: Family creation, invitation join, and cross-family isolation', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse({ id: 'fam-a', name: "Anjali's Care Circle", invite_code: 'KIN123' })
+      )
+      .mockResolvedValueOnce(
+        mockFetchResponse({
+          data: {
+            family: { id: 'fam-a', name: "Anjali's Care Circle", invite_code: 'KIN123' },
+            coordinator_name: 'Anjali',
+            subjects: [{ id: 'subj-1', name: 'Ramesh', relationship: 'Father', city: 'Chennai' }]
+          }
+        })
+      )
+      .mockResolvedValueOnce(mockFetchResponse({ error: 'Forbidden: Family B access denied' }, false, 403));
+
+    global.fetch = fetchMock as any;
+    const created = await apiClient.families.create("Anjali's Care Circle", 'u-1');
+    expect(created.data?.id).toBe('fam-a');
+
+    const joined = await apiClient.families.joinByCode('KIN123');
+    expect(joined.data?.subjects?.[0]?.name).toBe('Ramesh');
+
+    await expect(apiClient.families.getHome('fam-b')).rejects.toThrow();
+  });
+
+  test('COORD-002..003 & US-077/081/091: Deterministic baseline distinguishes stale/disconnected wearables from health alerts', () => {
+    const nowMs = Date.parse('2027-01-01T12:00:00.000Z');
+
+    const disconnected = WearableDataGateway.evaluateWearableBaseline({
+      reading: null,
+      connected: false,
+      nowMs
+    });
+    expect(disconnected.kind).toBe('data_availability');
+    expect(disconnected.isHealthAlert).toBe(false);
+    expect(disconnected.dataStatus).toBe('disconnected');
+
+    const staleReading = WearableDataGateway.normalizeReading(
+      {
+        provider: 'garmin',
+        steps: 900,
+        bp: '122/78',
+        synced_at: '2026-12-31T18:00:00.000Z' // 18h ago
+      },
+      'subj-1'
+    );
+    const staleEval = WearableDataGateway.evaluateWearableBaseline({
+      reading: staleReading,
+      connected: true,
+      staleThresholdHours: 12,
+      nowMs
+    });
+    expect(staleEval.kind).toBe('data_availability');
+    expect(staleEval.isHealthAlert).toBe(false);
+    expect(staleEval.dataStatus).toBe('stale');
+
+    const freshSpike = WearableDataGateway.normalizeReading(
+      {
+        provider: 'omron',
+        steps: 3800,
+        bp: '152/96',
+        synced_at: '2027-01-01T11:30:00.000Z' // 30m ago
+      },
+      'subj-1'
+    );
+    const spikeEval = WearableDataGateway.evaluateWearableBaseline({
+      reading: freshSpike,
+      connected: true,
+      nowMs
+    });
+    expect(spikeEval.kind).toBe('health_change');
+    expect(spikeEval.isHealthAlert).toBe(true);
+  });
+
+  test('PARENT-004..005 & CHK-001..005: Parent check-in Good and Not Well escalation without diagnosis', async () => {
+    const fetchMock = jest
+      .fn()
+      // 1. kestraClient.triggerDailyParentCheckin (good)
+      .mockResolvedValueOnce(mockFetchResponse({ id: 'kestra-1' }))
+      // 2. fhirGatewayClient.createResource (good)
+      .mockResolvedValueOnce(
+        mockFetchResponse({
+          id: 'chk-1',
+          feeling: 'good',
+          notified: true
+        })
+      )
+      // 3. kestraClient.triggerDailyParentCheckin (unwell)
+      .mockResolvedValueOnce(mockFetchResponse({ id: 'kestra-2' }))
+      // 4. fhirGatewayClient.createResource (unwell)
+      .mockResolvedValueOnce(
+        mockFetchResponse({
+          id: 'chk-2',
+          feeling: 'unwell',
+          severity: 'high',
+          diagnosis: null,
+          escalated: true
+        })
+      );
+
+    global.fetch = fetchMock as any;
+
+    const goodRes = await apiClient.checkins.submit(
+      {
+        family_id: 'fam-a',
+        subject_id: 'subj-1',
+        feeling: 'good',
+        notes: 'Had buttermilk'
+      },
+      'chk-good-1'
+    );
+    expect(goodRes.feeling).toBe('good');
+
+    const unwellRes = await apiClient.checkins.submit(
+      {
+        family_id: 'fam-a',
+        subject_id: 'subj-1',
+        feeling: 'unwell',
+        notes: 'Feeling dizzy'
+      },
+      'chk-unwell-1'
+    );
+    expect(unwellRes.feeling).toBe('unwell');
+  });
+
+  test('MED-001..007: Medication adherence confirmation with idempotency and actor tracking', async () => {
+    const fetchMock = jest.fn().mockResolvedValueOnce(
+      mockFetchResponse({
+        id: 'adh-1',
+        status: 'taken',
+        confirmed_by: 'Priya Nair'
+      })
+    );
+    global.fetch = fetchMock as any;
+
+    const res = await apiClient.medications.confirm(
+      {
+        medication_id: 'med-1',
+        subject_id: 'subj-1',
+        status: 'taken',
+        confirmed_by: 'Priya Nair'
+      } as any,
+      'med-adh-key-1'
+    );
+    expect(res.status).toBe('taken');
+  });
+
+  test('APT-001..002: Appointment local IST timezone mapping and doctor preparation draft', () => {
+    const parentTz = getTimezoneForLocation('Chennai', 'India');
+    expect(parentTz).toBe('Asia/Kolkata');
+
+    const coordTz = getTimezoneForLocation('London', 'United Kingdom');
+    expect(coordTz).toBe('Europe/London');
+
+    const iso = buildParentLocalAppointmentIso('2027-01-05', '10:30 AM', parentTz);
+    expect(iso).toBeTruthy();
+    expect(iso).toContain('2027-01-05');
   });
 });

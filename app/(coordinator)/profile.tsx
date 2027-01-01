@@ -12,6 +12,7 @@ import { AppContext } from '../../src/store/AppContext';
 import { BottomNavBar } from '../../src/components/Navigation';
 import { DeviceFrame } from '../../src/components/DeviceFrame';
 import { SimulatorControls } from '../../src/components/SimulatorControls';
+import { FeedbackTrackerCard } from '../../src/components/FeedbackTrackerCard';
 import { useRouter } from 'expo-router';
 import {
   User,
@@ -37,9 +38,11 @@ export default function CoordinatorProfileRoute() {
 
   // Form states for profile editing
   const [editName, setEditName] = useState(user?.name || context?.coordinatorName || 'Coordinator');
-  const [editPhone, setEditPhone] = useState(user?.phone || '+44 7123 456789');
-  const [editCity, setEditCity] = useState(user?.city || 'London');
-  const [editCountry, setEditCountry] = useState(user?.country || 'United Kingdom');
+  const [editPhone, setEditPhone] = useState(
+    user?.phone || (context?.isDemoAccount ? '+44 7123 456789' : '')
+  );
+  const [editCity, setEditCity] = useState(user?.city || '');
+  const [editCountry, setEditCountry] = useState(user?.country || '');
   const [editNotes, setEditNotes] = useState(user?.emergency_notes || '');
 
   if (!context) return null;
@@ -49,9 +52,9 @@ export default function CoordinatorProfileRoute() {
 
   const handleOpenEdit = () => {
     setEditName(user?.name || context.coordinatorName || 'Coordinator');
-    setEditPhone(user?.phone || '+44 7123 456789');
-    setEditCity(user?.city || 'London');
-    setEditCountry(user?.country || 'United Kingdom');
+    setEditPhone(user?.phone || (context.isDemoAccount ? '+44 7123 456789' : ''));
+    setEditCity(user?.city || '');
+    setEditCountry(user?.country || '');
     setEditNotes(user?.emergency_notes || '');
     setShowEditModal(true);
   };
@@ -110,7 +113,9 @@ export default function CoordinatorProfileRoute() {
                   {user?.name || context.coordinatorName || 'Coordinator'}
                 </Text>
                 <Text className="text-xs text-neutral-400 mt-1 font-semibold">
-                  {user?.city || 'London'}, {user?.country || 'United Kingdom'} ({timezoneLabel})
+                  {user?.city || user?.country
+                    ? `${[user?.city, user?.country].filter(Boolean).join(', ')} (${timezoneLabel})`
+                    : `Location not set (${timezoneLabel})`}
                 </Text>
                 {user?.phone ? (
                   <Text className="text-[10px] text-neutral-400 font-medium mt-0.5">
@@ -322,47 +327,91 @@ export default function CoordinatorProfileRoute() {
                 </View>
 
                 <View className="bg-white border border-neutral-100 rounded-xl divide-y divide-neutral-200/80 overflow-hidden shadow-xs">
-                  <View className="p-4 flex-row justify-between items-center">
-                    <View>
-                      <Text className="text-xs font-bold text-neutral-800">Omron BP Monitor</Text>
-                      <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
-                        {context.primaryParentName} · Bluetooth Hub
-                      </Text>
-                    </View>
-                    <Text className="text-xs font-bold text-[#34c759]">Connected</Text>
-                  </View>
+                  {context.isDemoAccount ? (
+                    <>
+                      <View className="p-4 flex-row justify-between items-center">
+                        <View>
+                          <Text className="text-xs font-bold text-neutral-800">
+                            Omron BP Monitor
+                          </Text>
+                          <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
+                            {context.primaryParentName} · Bluetooth Hub
+                          </Text>
+                        </View>
+                        <Text className="text-xs font-bold text-[#34c759]">Connected</Text>
+                      </View>
 
-                  <View className="p-4 flex-row justify-between items-center">
-                    <View>
-                      <Text className="text-xs font-bold text-neutral-800">Dexcom G7 CGM</Text>
-                      <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
-                        {context.secondaryParentName} · Dexcom Cloud Stream
-                      </Text>
-                    </View>
-                    <Text className="text-xs font-bold text-[#34c759]">Connected</Text>
-                  </View>
+                      <View className="p-4 flex-row justify-between items-center">
+                        <View>
+                          <Text className="text-xs font-bold text-neutral-800">Dexcom G7 CGM</Text>
+                          <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
+                            {context.secondaryParentName} · Dexcom Cloud Stream
+                          </Text>
+                        </View>
+                        <Text className="text-xs font-bold text-[#34c759]">Connected</Text>
+                      </View>
 
-                  <View className="p-4 flex-row justify-between items-center">
-                    <View>
-                      <Text className="text-xs font-bold text-neutral-800">
-                        Apple Health (Steps)
+                      <View className="p-4 flex-row justify-between items-center">
+                        <View>
+                          <Text className="text-xs font-bold text-neutral-800">
+                            Apple Health (Steps)
+                          </Text>
+                          <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
+                            {context.primaryParentName} &amp; {context.secondaryParentName} · Local
+                            Sync
+                          </Text>
+                        </View>
+                        <Text className="text-xs font-bold text-[#34c759]">Connected</Text>
+                      </View>
+                    </>
+                  ) : context.syncLogs.length > 0 ? (
+                    context.syncLogs.map((log) => (
+                      <View key={log.id} className="p-4 flex-row justify-between items-center">
+                        <View>
+                          <Text className="text-xs font-bold text-neutral-800">{log.device}</Text>
+                          <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
+                            Last sync: {log.time}
+                          </Text>
+                        </View>
+                        <Text
+                          className={`text-xs font-bold ${
+                            log.status === 'success' ? 'text-[#34c759]' : 'text-[#ff9500]'
+                          }`}
+                        >
+                          {log.status === 'success' ? 'Connected' : 'Pending'}
+                        </Text>
+                      </View>
+                    ))
+                  ) : (
+                    <View className="p-5 items-center space-y-2">
+                      <Text className="text-xs font-bold text-neutral-700">
+                        No devices connected yet
                       </Text>
-                      <Text className="text-[9px] text-neutral-400 font-semibold mt-0.5">
-                        {context.primaryParentName} &amp; {context.secondaryParentName} · Local Sync
+                      <Text className="text-[11px] text-neutral-400 text-center">
+                        Connect a parent&apos;s wearable or health sensor from the Parents tab to
+                        start syncing telemetry.
                       </Text>
                     </View>
-                    <Text className="text-xs font-bold text-[#34c759]">Connected</Text>
-                  </View>
+                  )}
                 </View>
 
                 <TouchableOpacity
                   onPress={() => {
-                    context.handleWearableSyncRefresh();
-                    setShowDevicesModal(false);
+                    if (!context.isDemoAccount && context.syncLogs.length === 0) {
+                      setShowDevicesModal(false);
+                      router.push('/(coordinator)/parents');
+                    } else {
+                      context.handleWearableSyncRefresh();
+                      setShowDevicesModal(false);
+                    }
                   }}
                   className="w-full bg-[#007aff] py-3.5 rounded-xl items-center justify-center mt-2 active:opacity-90"
                 >
-                  <Text className="text-white text-xs font-bold">Sync All Devices</Text>
+                  <Text className="text-white text-xs font-bold">
+                    {!context.isDemoAccount && context.syncLogs.length === 0
+                      ? 'Go to Parents to Connect'
+                      : 'Sync All Devices'}
+                  </Text>
                 </TouchableOpacity>
               </ScrollView>
             </View>
@@ -484,6 +533,10 @@ export default function CoordinatorProfileRoute() {
                     {isSaving ? 'Persisting to Database...' : 'Save & Sync with PostgreSQL'}
                   </Text>
                 </TouchableOpacity>
+
+                <View className="mt-4">
+                  <FeedbackTrackerCard />
+                </View>
               </ScrollView>
             </View>
           </View>

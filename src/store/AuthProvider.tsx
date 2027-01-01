@@ -14,6 +14,7 @@ const STORAGE_KEY_REGISTERED_USERS = '@kinguardian_registered_users';
 
 export const ANJALI_USER_ID = '11111111-1111-4111-8111-111111111111';
 export const RAMESH_USER_ID = '22222222-2222-4222-8222-222222222222';
+export const PRIYA_USER_ID = '33333333-3333-4333-8333-333333333333';
 
 interface RegisteredAccount extends AuthUser {
   password?: string;
@@ -52,6 +53,18 @@ const DEMO_ACCOUNTS: RegisteredAccount[] = [
     avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
     blood_group: 'B+',
     emergency_notes: 'Hypertension history; on Amlodipine 5mg and Atorvastatin 20mg.'
+  },
+  {
+    id: PRIYA_USER_ID,
+    name: 'Priya Nair',
+    email: 'priya@kinguardian.com',
+    password: 'password123',
+    role: 'caregiver',
+    city: 'Chennai',
+    country: 'India',
+    phone: '919840012345',
+    avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+    emergency_notes: 'Assigned local caregiver for Ramesh & Lakshmi in Chennai.'
   }
 ];
 
@@ -426,7 +439,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setIsLoading(true);
       setError(null);
 
-      if (payload.role !== 'coordinator' && payload.role !== 'parent') {
+      if (
+        payload.role !== 'coordinator' &&
+        payload.role !== 'parent' &&
+        payload.role !== 'caregiver'
+      ) {
         const errorMsg = 'Invalid role specified';
         setError(errorMsg);
         setIsLoading(false);
@@ -484,7 +501,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             name: payload.name.trim(),
             email: normalizedEmail,
             password: payload.password,
-            role: payload.role,
+            role: payload.role === 'parent' ? 'parent' : 'coordinator',
             city: payload.city.trim(),
             country: payload.country.trim(),
             phone: payload.phone?.trim() || undefined

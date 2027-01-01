@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
+import { AppContext } from '../store/AppContext';
 import {
   View,
   Text,
@@ -57,6 +58,7 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
   parentName = 'Parent',
   onBack
 }) => {
+  const context = useContext(AppContext);
   const [devices, setDevices] = useState<WearableDeviceItem[]>([
     {
       id: 'dev_apple_watch',
@@ -285,6 +287,28 @@ export const WearablesManagementScreen: React.FC<WearablesManagementScreenProps>
 
   const connectedDevices = devices.filter((d) => d.status === 'connected');
   const availableDevices = devices.filter((d) => d.status !== 'connected');
+
+  if (context?.hasConsentFor && !context.hasConsentFor('wearables')) {
+    return (
+      <View className="flex-1 bg-[#f8f9ff] p-6 justify-center items-center">
+        <View className="bg-white rounded-2xl p-6 border border-red-100 items-center space-y-3 max-w-md w-full">
+          <Lock size={28} color="#ff3b30" />
+          <Text className="text-base font-bold text-neutral-900 text-center">
+            Wearables Access Restricted
+          </Text>
+          <Text className="text-xs text-neutral-500 text-center leading-relaxed">
+            {parentName} has revoked or expired your Wearable Telemetry consent scope.
+          </Text>
+          <TouchableOpacity
+            onPress={onBack}
+            className="bg-[#007aff] px-5 py-2.5 rounded-xl mt-1"
+          >
+            <Text className="text-white text-xs font-bold">Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <ScrollView className="flex-1 bg-[#f8f9ff]">

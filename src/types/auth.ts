@@ -1,4 +1,4 @@
-export type UserRole = 'coordinator' | 'parent';
+export type UserRole = 'coordinator' | 'parent' | 'caregiver';
 
 export type AuthMode = 'backend' | 'demo' | 'offline';
 
