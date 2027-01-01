@@ -8,10 +8,18 @@ import {
 
 export type { A2UIMessage } from '../services/a2ui/a2uiService';
 
+export type DraftSaveState = 'saving' | 'committed' | 'needs_check' | 'rejected';
+
+export interface DraftActionStatus {
+  state: DraftSaveState;
+  message?: string;
+}
+
 interface A2UISurfaceRendererProps {
   messages?: A2UIMessage[] | null;
   onAction?: (actionName: string, context?: Record<string, any>) => void;
   compact?: boolean;
+  draftStates?: Record<string, DraftActionStatus>;
 }
 
 function resolvePointer(dataModel: Record<string, any>, pointer?: string): string {
@@ -53,7 +61,8 @@ function normalizeComponent(item: A2UIComponentV08 | A2UIComponentV09): Record<s
 export const A2UISurfaceRenderer: React.FC<A2UISurfaceRendererProps> = ({
   messages,
   onAction,
-  compact = false
+  compact = false,
+  draftStates
 }) => {
   const surface = useMemo(() => {
     if (!Array.isArray(messages) || messages.length === 0) return null;
@@ -193,7 +202,7 @@ export const A2UISurfaceRenderer: React.FC<A2UISurfaceRendererProps> = ({
 
     if (comp.Text) {
       const textVal = resolveBoundText(comp.Text.text, dataModel);
-      if (compact) return null;
+      if (compact && !nodeId.startsWith('fhir-draft-')) return null;
       return (
         <Text key={nodeId} className="text-xs text-slate-700 font-semibold leading-relaxed">
           {textVal}
@@ -204,14 +213,53 @@ export const A2UISurfaceRenderer: React.FC<A2UISurfaceRendererProps> = ({
     if (comp.Button) {
       const label = resolveBoundText(comp.Button.label, dataModel);
       const action = comp.Button.action;
+      const draftId = action?.name === 'approve_fhir_write' ? String(action?.context?.draft_id || '') : '';
+      const draftStatus = draftId ? draftStates?.[draftId] : undefined;
+      const isDisabled =
+        draftStatus?.state === 'saving' ||
+        draftStatus?.state === 'committed' ||
+        draftStatus?.state === 'needs_check';
+
+      let displayLabel = label;
+      let btnBg = 'bg-[#007aff]';
+      if (draftStatus?.state === 'saving') {
+        displayLabel = 'Saving...';
+        btnBg = 'bg-slate-400';
+      } else if (draftStatus?.state === 'committed') {
+        displayLabel = 'Saved to Health Record';
+        btnBg = 'bg-emerald-600';
+      } else if (draftStatus?.state === 'needs_check') {
+        displayLabel = 'Needs Checking (Unconfirmed)';
+        btnBg = 'bg-amber-600';
+      }
+
       return (
-        <TouchableOpacity
-          key={nodeId}
-          onPress={() => onAction?.(action?.name || 'action', action?.context)}
-          className="bg-[#007aff] px-3.5 py-2 rounded-xl self-start active:scale-95"
-        >
-          <Text className="text-[11px] font-bold text-white">{label}</Text>
-        </TouchableOpacity>
+        <View key={nodeId} className="space-y-1">
+          <TouchableOpacity
+            disabled={isDisabled}
+            onPress={() => {
+              void onAction?.(action?.name || 'action', action?.context);
+            }}
+            className={`${btnBg} px-3.5 py-2 rounded-xl self-start ${isDisabled ? 'opacity-70' : 'active:scale-95'}`}
+          >
+            <Text className="text-[11px] font-bold text-white">{displayLabel}</Text>
+          </TouchableOpacity>
+          {draftStatus?.message ? (
+            <Text
+              className={`text-[10px] font-semibold ${
+                draftStatus.state === 'committed'
+                  ? 'text-emerald-700'
+                  : draftStatus.state === 'needs_check'
+                    ? 'text-amber-700'
+                    : draftStatus.state === 'rejected'
+                      ? 'text-red-600'
+                      : 'text-slate-600'
+              }`}
+            >
+              {draftStatus.message}
+            </Text>
+          ) : null}
+        </View>
       );
     }
 

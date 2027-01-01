@@ -164,6 +164,49 @@ export class DrGodlyApiClient {
     }
   }
 
+  private async uploadFormData<T>(path: string, formData: FormData, timeoutMs = 45000): Promise<T> {
+    const token = await this.getActiveToken();
+    const url = `${this.baseUrl}${path.startsWith('/') ? path : '/' + path}`;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Request-ID': this.generateUUID()
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: formData,
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && this.onUnauthorizedFn) {
+          this.onUnauthorizedFn();
+        }
+        if (json && json.error) {
+          throw new DrGodlyApiError(res.status, json.error);
+        }
+        throw new Error(`HTTP Error ${res.status}: ${res.statusText}`);
+      }
+      return json as T;
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        throw new Error(`Request timeout after ${timeoutMs}ms`);
+      }
+      throw err;
+    }
+  }
+
   private generateUUID(): string {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
       const r = (Math.random() * 16) | 0;
@@ -1057,7 +1100,43 @@ export class DrGodlyApiClient {
       family_id?: string | null;
       approved: boolean;
       actor_id?: string;
-    }) => this.request<ApiResponse<any>>('POST', '/api/v1/ai/execute-action', { body: payload })
+    }) => this.request<ApiResponse<any>>('POST', '/api/v1/ai/execute-action', { body: payload }),
+
+    extractDocument: (payload: {
+      file: Blob | { uri?: string; name: string; type: string; file?: Blob };
+      subject_id: string;
+      patient_name?: string;
+      current_bp?: string;
+      conversation_id?: string;
+      query_text?: string;
+    }) => {
+      const formData = new FormData();
+      const candidate = payload.file as { uri?: string; name?: string; type?: string; file?: Blob };
+      if (typeof Blob !== 'undefined' && payload.file instanceof Blob) {
+        formData.append('file', payload.file, candidate.name || 'document.pdf');
+      } else if (candidate.file && typeof Blob !== 'undefined' && candidate.file instanceof Blob) {
+        formData.append('file', candidate.file, candidate.name || 'document.pdf');
+      } else {
+        formData.append('file', payload.file as any);
+      }
+      formData.append('subject_id', payload.subject_id);
+      if (payload.patient_name) formData.append('patient_name', payload.patient_name);
+      if (payload.current_bp) formData.append('current_bp', payload.current_bp);
+      if (payload.conversation_id) formData.append('conversation_id', payload.conversation_id);
+      if (payload.query_text) formData.append('query_text', payload.query_text);
+      return this.uploadFormData<ApiResponse<any>>('/api/v1/ai/extract-document', formData, 60000);
+    },
+
+    confirmFhirWrite: (payload: {
+      draft_id: string;
+      resource_type: 'Observation' | 'MedicationStatement';
+      subject_id: string;
+      approved: true;
+    }) =>
+      this.request<ApiResponse<any>>('POST', '/api/v1/ai/confirm-fhir-write', {
+        body: payload,
+        timeoutMs: 30000
+      })
   };
 
   // Kestra Data Pipelines (kestra-io/kestra)
