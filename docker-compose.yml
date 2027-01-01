@@ -1,0 +1,9 @@
+services:
+  kinguardian-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kinguardian-web
+    restart: unless-stopped
+    ports:
+      - '3000:80'
