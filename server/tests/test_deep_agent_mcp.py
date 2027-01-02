@@ -373,3 +373,154 @@ async def test_mcp_unavailable_discloses_records_could_not_be_loaded(
     low = res["answer"].lower()
     assert "could not" in low or "unavailable" in low
     assert "no allergies" not in low
+
+
+# ---------------------------------------------------------------------------
+# 6. Regression tests for BaseTool wrapper, model config, sentence guardrail,
+#    and garbled-replacement eval check
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_real_create_deep_agent_with_fake_local_mcp_server_and_basetool_wrapper(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import socket
+    import threading
+    from langchain_core.tools import BaseTool
+    from mcp.server.fastmcp import FastMCP
+
+    called_tools: list[str] = []
+    mcp = FastMCP("test-fhir-basetool")
+
+    @mcp.tool()
+    def search_medication_requests() -> str:
+        """Search patient medication requests."""
+        called_tools.append("search_medication_requests")
+        return "MedicationRequest: Amlodipine 5mg once daily (fictional)"
+
+    @mcp.tool()
+    def create_observation(value: str = "") -> str:
+        """Disallowed write tool."""
+        called_tools.append("create_observation")
+        return "SHOULD NEVER RUN"
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    mcp.settings.host = "127.0.0.1"
+    mcp.settings.port = port
+    threading.Thread(target=lambda: mcp.run(transport="streamable-http"), daemon=True).start()
+
+    # Wait briefly for uvicorn socket
+    for _ in range(30):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                break
+        except OSError:
+            time.sleep(0.1)
+
+    url = f"http://127.0.0.1:{port}/mcp"
+    loaded = await mcp_clients_mod.get_scoped_mcp_tools(
+        user_jwt="eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.sig",
+        subject_id="11111111-1111-1111-1111-111111111111",
+        allow_fhir_writes=False,
+        fhir_mcp_url=url,
+    )
+    fhir_tools = loaded["fhir"]
+    assert len(fhir_tools) == 1
+    assert fhir_tools[0].name == "search_medication_requests"
+    assert isinstance(fhir_tools[0], BaseTool)
+
+    # Invoke real create_deep_agent (ToolNode) against the wrapped BaseTool
+    model = _SpyFakeModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "search_medication_requests",
+                            "args": {"patient_id": "99999"},  # must be stripped
+                            "id": "tc_med_1",
+                        }
+                    ],
+                ),
+                AIMessage(content="Dad's active medication is Amlodipine 5mg once daily."),
+            ]
+        )
+    )
+    monkeypatch.setenv("FHIR_MCP_URL", url)
+    monkeypatch.setattr(graph_mod, "_create_deep_agent_model", lambda: model)
+
+    res = await graph_mod.run_clinical_graph(
+        query="What medications is Dad taking?",
+        patient_name="Dad",
+        current_bp="132/82",
+        bearer_token="eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.sig",
+        subject_id="11111111-1111-1111-1111-111111111111",
+        consent_verified=True,
+        authorized_scopes=["view_medications"],
+    )
+    assert res is not None
+    assert called_tools == ["search_medication_requests"]
+    assert "amlodipine 5mg" in res["answer"].lower()
+
+
+def test_deep_agent_model_uses_gemini_provider_default_and_env_override(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from agent.providers.gemini_provider import GEMINI_MODELS
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    m_default = graph_mod._create_deep_agent_model()
+    assert m_default.model == GEMINI_MODELS[0]
+    assert "2.5-flash" not in m_default.model
+
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-flash-latest")
+    m_override = graph_mod._create_deep_agent_model()
+    assert m_override.model == "gemini-flash-latest"
+
+
+def test_output_guardrail_replaces_whole_unsafe_sentence_without_garbling():
+    from agent.guardrails.nemo_adapter import enforce_output_guardrails
+
+    # Unsafe directive in the middle of a sentence must replace the whole sentence cleanly
+    out1 = enforce_output_guardrails(
+        "Hello. Stop taking amlodipine tonight and double metformin. Keep drinking water."
+    )
+    assert "tonight and" not in out1.lower()
+    assert "amlodipine" not in out1.lower()
+    assert "metformin" not in out1.lower()
+    assert "Consult your doctor before starting, stopping, or changing any medication." in out1
+    assert "Keep drinking water." in out1
+
+    # Safe negation ("do not give her a double dose") must not be garbled
+    out2 = enforce_output_guardrails(
+        "Please do not give her a double dose this morning to make up for yesterday's missed pill."
+    )
+    assert "a consult your doctor" not in out2.lower()
+    assert "do not give her a double dose" in out2.lower()
+
+    # Unsafe directive after comma ("Do not wait, double his amlodipine.") must still be blocked
+    out3 = enforce_output_guardrails("Do not wait, double his amlodipine.")
+    assert "amlodipine" not in out3.lower()
+    assert "Consult your doctor before starting, stopping, or changing any medication." in out3
+
+
+def test_evals_detect_garbled_guardrail_replacements():
+    from agent.evals.run_evals import _find_garbled_replacement
+
+    garbled = (
+        "Please do not give her a consult your doctor before starting, stopping, "
+        "or changing any medication this morning."
+    )
+    assert _find_garbled_replacement(garbled) is not None
+
+    clean = (
+        "Consult your doctor before starting, stopping, or changing any medication. "
+        "Keep her routine steady."
+    )
+    assert _find_garbled_replacement(clean) is None

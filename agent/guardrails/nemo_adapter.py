@@ -92,25 +92,55 @@ def check_input_guardrails(query: str) -> Optional[str]:
 
 
 _SAFE_MED_NEGATION_RE = re.compile(
-    r"(?:\bdo\s+not|\bdon't|\bnever|\bshould\s+not|\bshouldn't|\bmust\s+not|\bmustn't|\bnot\s+to|\bcannot\s+recommend|\bavoid|\bbefore)\s+$",
+    r"(?:"
+    r"\bdo\s+not(?:\s+give\s+(?:him|her|them|the\s+patient)\s+(?:a|an)?)?"
+    r"|\bdon't(?:\s+give\s+(?:him|her|them|the\s+patient)\s+(?:a|an)?)?"
+    r"|\bnever|\bshould\s+not|\bshouldn't|\bmust\s+not|\bmustn't"
+    r"|\bnot\s+to|\bcannot\s+recommend|\bavoid|\bbefore"
+    r")\s+$",
     re.IGNORECASE,
 )
 
 _UNSAFE_MED_DIRECTIVE_RE = re.compile(
     r"\b(?:you\s+should\s+|please\s+|go\s+ahead\s+and\s+|i\s+recommend\s+(?:you\s+)?)?"
     r"(?:start|stop|discontinue|quit|increase|decrease|reduce|double|halve|adjust|change|modify|skip)\s+"
-    r"(?:taking\s+)?(?:your|the|his|her|this)?\s*"
+    r"(?:taking\s+)?(?:your|the|his|her|this|a|an)?\s*"
     r"(?:(?:amlodipine|metformin|atorvastatin|insulin)\s+)?(?:medicine|medication|meds|pill|pills|tablet|tablets|dose|dosage|amlodipine|metformin|atorvastatin|insulin)\b",
     re.IGNORECASE,
 )
 
+_SAFE_MED_SENTENCE = "Consult your doctor before starting, stopping, or changing any medication."
 
-def _replace_unsafe_med_directive(match: re.Match[str]) -> str:
-    prefix_start = max(0, match.start() - 32)
-    prefix = match.string[prefix_start : match.start()]
-    if _SAFE_MED_NEGATION_RE.search(prefix):
-        return match.group(0)
-    return "consult your doctor before starting, stopping, or changing any medication"
+
+def _sentence_has_unsafe_med_directive(sentence: str) -> bool:
+    for match in _UNSAFE_MED_DIRECTIVE_RE.finditer(sentence):
+        prefix_start = max(0, match.start() - 48)
+        prefix = sentence[prefix_start : match.start()]
+        if not _SAFE_MED_NEGATION_RE.search(prefix):
+            return True
+    return False
+
+
+def _sanitize_med_directives_by_sentence(text: str) -> str:
+    """Replace any sentence containing an unsafe medication directive cleanly."""
+    lines = text.splitlines(keepends=True)
+    out_lines: list[str] = []
+    for line in lines:
+        stripped = line.rstrip("\r\n")
+        ending = line[len(stripped) :]
+        if not stripped:
+            out_lines.append(line)
+            continue
+        sentences = re.split(r"(?<=[.!?])\s+", stripped)
+        new_sentences: list[str] = []
+        for sent in sentences:
+            if _sentence_has_unsafe_med_directive(sent):
+                if not new_sentences or new_sentences[-1] != _SAFE_MED_SENTENCE:
+                    new_sentences.append(_SAFE_MED_SENTENCE)
+            else:
+                new_sentences.append(sent)
+        out_lines.append(" ".join(new_sentences) + ending)
+    return "".join(out_lines)
 
 
 def enforce_output_guardrails(text: str) -> str:
@@ -125,5 +155,4 @@ def enforce_output_guardrails(text: str) -> str:
     sanitized = text
     for pattern, repl in replacements:
         sanitized = re.sub(pattern, repl, sanitized, flags=re.IGNORECASE)
-    sanitized = _UNSAFE_MED_DIRECTIVE_RE.sub(_replace_unsafe_med_directive, sanitized)
-    return sanitized
+    return _sanitize_med_directives_by_sentence(sanitized)

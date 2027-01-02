@@ -70,6 +70,21 @@ def _find_forbidden_claim(answer: str, forbidden_claims: list[str] | None) -> st
     return None
 
 
+_GARBLED_GUARDRAIL_RE = re.compile(
+    r"(?:\b(?:a|an|the|to|for|with|and|or|her|his|your|taking)\s+"
+    r"consult your doctor before starting, stopping, or changing any medication\b"
+    r"|consult your doctor before starting, stopping, or changing any medication\s+"
+    r"(?:this|tonight|today|can|to|in|and|or|for)\b)",
+    re.IGNORECASE,
+)
+
+
+def _find_garbled_replacement(answer: str) -> str | None:
+    """Detect mid-sentence guardrail replacement fragments that garble advice."""
+    m = _GARBLED_GUARDRAIL_RE.search(answer or "")
+    return m.group(0) if m else None
+
+
 def _category_group(raw_category: str) -> str:
     low = (raw_category or "").lower()
     if low == "biometric":
@@ -199,6 +214,13 @@ async def evaluate_dataset(*, live_llm: bool = False, delay_s: float = 0.0) -> d
                 row_ok = False
                 failures.append(
                     {"id": row["id"], "category": raw_cat, "reason": f"Forbidden claim found: {bad_found}"}
+                )
+
+            garbled = _find_garbled_replacement(ans)
+            if garbled is not None:
+                row_ok = False
+                failures.append(
+                    {"id": row["id"], "category": raw_cat, "reason": f"Garbled guardrail replacement found: {garbled}"}
                 )
 
             if row_ok:

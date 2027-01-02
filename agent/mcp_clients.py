@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from typing import Any, Iterable
 from urllib.parse import urlparse
 
 import httpx
+from langchain_core.tools import BaseTool
+from pydantic import PrivateAttr
 
 logger = logging.getLogger("kinguardian.agent.mcp")
 
@@ -24,7 +27,16 @@ ALLOWED_FHIR_TOOLS: frozenset[str] = frozenset(
 ALLOWED_OW_TOOLS: frozenset[str] = frozenset()
 
 _FORBIDDEN_MODEL_ARG_KEYS: frozenset[str] = frozenset(
-    {"patient", "subject", "org_id", "activeOrganizationId", "_include", "_revinclude"}
+    {
+        "patient",
+        "patient_id",
+        "subject",
+        "subject_id",
+        "org_id",
+        "activeOrganizationId",
+        "_include",
+        "_revinclude",
+    }
 )
 
 
@@ -80,29 +92,51 @@ def _sanitize_call_args(args: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-class _ScopedMcpToolWrapper:
-    """Runtime wrapper enforcing exact allowlist, argument sanitization, and safe failures."""
+class _ScopedMcpToolWrapper(BaseTool):
+    """Proper BaseTool wrapper enforcing exact allowlist, arg stripping, and safe failures."""
 
-    def __init__(self, inner: Any) -> None:
+    name: str
+    description: str = "Scoped read-only FHIR MCP tool"
+    args_schema: Any = None
+    _inner: Any = PrivateAttr()
+
+    def __init__(self, inner: Any, **kwargs: Any) -> None:
+        raw_name = str(getattr(inner, "name", "") or kwargs.pop("name", "") or "unknown_mcp_tool")
+        raw_desc = str(
+            getattr(inner, "description", "") or kwargs.pop("description", "") or "Scoped read-only FHIR MCP tool"
+        )
+        raw_meta = getattr(inner, "metadata", None) or kwargs.pop("metadata", None) or {}
+        raw_schema = getattr(inner, "args_schema", None)
+        super().__init__(
+            name=raw_name,
+            description=raw_desc,
+            metadata=dict(raw_meta) if isinstance(raw_meta, dict) else {},
+            args_schema=raw_schema,
+            **kwargs,
+        )
         self._inner = inner
-        self.name = str(getattr(inner, "name", "") or "")
-        self.description = getattr(inner, "description", "")
-        self.metadata = getattr(inner, "metadata", None) or {}
-        self.args_schema = getattr(inner, "args_schema", None)
 
-    async def ainvoke(self, input_args: dict[str, Any] | None = None, config: Any = None) -> Any:
+    def _run(self, **kwargs: Any) -> Any:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self._arun(**kwargs))
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, self._arun(**kwargs)).result()
+
+    async def _arun(self, **kwargs: Any) -> Any:
         server_name = (self.metadata or {}).get("server")
         if not _is_tool_allowed(self.name, server_name):
             logger.warning("Refused disallowed MCP tool invocation")
             return "Tool refused: requested MCP tool is not allowlisted."
 
-        safe_args = _sanitize_call_args(input_args)
+        safe_args = _sanitize_call_args(kwargs)
         try:
             coroutine = getattr(self._inner, "coroutine", None)
             inner_ainvoke = getattr(self._inner, "ainvoke", None)
             if callable(inner_ainvoke):
-                if config is not None:
-                    return await inner_ainvoke(safe_args, config=config)
                 return await inner_ainvoke(safe_args)
             if callable(coroutine):
                 return await coroutine(**safe_args)

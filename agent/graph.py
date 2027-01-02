@@ -586,13 +586,15 @@ def _run_coro_sync(coro: Any) -> Any:
 
 def _create_deep_agent_model() -> Any:
     """Instantiate the bounded Gemini chat model for Deep Agent tool calling."""
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing")
     from langchain_google_genai import ChatGoogleGenerativeAI
+    from agent.providers.gemini_provider import GEMINI_MODELS
 
+    model_name = (os.getenv("GEMINI_MODEL") or GEMINI_MODELS[0]).strip()
     return ChatGoogleGenerativeAI(
-        model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+        model=model_name,
         google_api_key=api_key,
         temperature=0.2,
         max_output_tokens=DEEP_AGENT_MAX_TOKENS,
@@ -783,13 +785,15 @@ def _run_deep_agent_with_mcp(
             "callbacks": [],
             "configurable": {"bearer_token": bearer_token},
         }
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            fut = pool.submit(
-                agent.invoke,
-                {"messages": [{"role": "user", "content": user_prompt}]},
-                config=invoke_config,
+        result = _run_coro_sync(
+            asyncio.wait_for(
+                agent.ainvoke(
+                    {"messages": [{"role": "user", "content": user_prompt}]},
+                    config=invoke_config,
+                ),
+                timeout=DEEP_AGENT_TIMEOUT_SECONDS,
             )
-            result = fut.result(timeout=DEEP_AGENT_TIMEOUT_SECONDS)
+        )
         ans, had_tool_failure = _extract_deep_agent_text(result)
         if not ans:
             ans = _RECORDS_UNAVAILABLE_MSG
