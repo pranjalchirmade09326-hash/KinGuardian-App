@@ -28,13 +28,23 @@ _FORBIDDEN_MODEL_ARG_KEYS: frozenset[str] = frozenset(
 )
 
 
+_COMPOSE_INTERNAL_HOSTS = frozenset({"fhir-mcp", "open-wearables"})
+
+
 def _validate_mcp_url(raw_url: str, *, label: str) -> str:
-    """Require HTTPS except for localhost loopback URLs."""
+    """Require HTTPS except for localhost loopback or explicitly opted-in Compose services."""
     parsed = urlparse(raw_url.strip())
     host = (parsed.hostname or "").lower()
     if parsed.scheme == "https" and host:
         return raw_url.strip()
     if parsed.scheme == "http" and host in {"localhost", "127.0.0.1", "::1"}:
+        return raw_url.strip()
+    allow_compose = os.getenv("ALLOW_INTERNAL_COMPOSE_HTTP", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if parsed.scheme == "http" and allow_compose and host in _COMPOSE_INTERNAL_HOSTS:
         return raw_url.strip()
     raise ValueError(f"Insecure or invalid MCP URL for {label}")
 

@@ -40,6 +40,7 @@ services:
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       FHIR_SERVER_URL: ${FHIR_SERVER_URL:-http://fhir-server:8000}
       FHIR_MCP_URL: ${FHIR_MCP_URL:-http://fhir-mcp:8002/mcp}
+      ALLOW_INTERNAL_COMPOSE_HTTP: 'true'
       FHIR_IAM_ISSUER: ${FHIR_IAM_ISSUER:-http://backend:4000}
       FHIR_JWT_PRIVATE_KEY: ${FHIR_JWT_PRIVATE_KEY:-}
       OPEN_WEARABLES_URL: ${OPEN_WEARABLES_URL:-http://host.docker.internal:8001}
